@@ -91,6 +91,24 @@ body.admin-mode .tf-act{display:table-cell;}
 .mscore{text-align:right;min-width:36px;}
 .mtime{font-size:.85rem;color:var(--muted);}
 .b{font-weight:700;}
+.tlink{cursor:pointer;}
+.redbadge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:22px;padding:0 6px;margin-left:8px;border-radius:4px;background:#d00000;color:#fff;font-size:.75rem;font-weight:700;vertical-align:middle;}
+.tlink:hover{text-decoration:underline;}
+.tsheet-head{display:flex;align-items:center;gap:14px;margin-bottom:10px;}
+.tsheet-head .club-badge{width:64px;height:64px;margin-right:0;font-size:2.4rem;display:inline-flex;align-items:center;justify-content:center;}
+.tsheet-head h2{margin:0;font-size:1.3rem;}
+.tsheet-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:6px 0 4px;overflow-x:auto;}
+.tsheet-tab{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font:inherit;font-weight:700;font-size:.85rem;text-transform:uppercase;letter-spacing:.03em;padding:10px 12px;cursor:pointer;white-space:nowrap;}
+.tsheet-tab.active{color:var(--primary);border-bottom-color:var(--primary);}
+.rbadge{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:5px;color:#fff;font-weight:700;font-size:.8rem;flex-shrink:0;}
+.rbadge.g{background:#2e9e5b;}.rbadge.e{background:#7d8794;}.rbadge.p{background:#d64545;}
+.roster-row{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--border);}
+.roster-n{width:26px;text-align:right;color:var(--muted);font-size:.85rem;flex-shrink:0;}
+.roster-name{flex:1;min-width:0;font-weight:600;}
+.roster-stats{font-size:.85rem;color:var(--muted);white-space:nowrap;display:flex;gap:10px;}
+.scorers-table td{vertical-align:middle;}
+.scorers-team{display:flex;align-items:center;font-size:.85rem;color:var(--muted);margin-top:2px;}
+.scorers-team .club-badge{width:18px;height:18px;margin-right:6px;font-size:.8rem;}
 .tbd{color:var(--muted);}
 sup{font-size:.7em;color:var(--muted);margin-left:2px;}
 .bcard{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin-bottom:10px;cursor:pointer;}
@@ -578,7 +596,7 @@ function saveOfflineDraft(){
 function hasOfflineDraft(){try{return !!localStorage.getItem(PENDING_STATE_KEY);}catch(e){return false;}}
 function clearOfflineDraft(){try{localStorage.removeItem(PENDING_STATE_KEY);}catch(e){}refreshPendingDraftTools();}
 function renderAll(){
-  applyAdmin(); renderTeams(); renderMatches(); renderResultados(); renderBracket(); renderGoals(); renderCards(); renderFines(); renderWindows(); renderTransfers(); renderStandings(); renderTournamentManager(); if(detailId) renderDetail();
+  applyAdmin(); renderTeams(); renderMatches(); renderResultados(); renderBracket(); renderGoals(); renderCards(); renderFines(); renderWindows(); renderTransfers(); renderStandings(); renderTournamentManager(); if(detailId) renderDetail(); if(teamSheet.id) renderTeamSheet();
 }
 
 // ---- sync (Firebase Realtime Database) ----
@@ -1280,7 +1298,7 @@ function renderTeams(){
     return `<div class="card" style="padding:0;overflow:hidden;margin-bottom:10px">
       <div style="padding:14px 16px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px" onclick="toggleTeamAccordion('${t.id}')">
         <div><span class="team-a">${clubBadge(t.id)}${esc(t.name)}</span> ${t.group?`<span class="badge ok">Grupo ${t.group}</span>`:''}</div>
-        <span id="chev-${t.id}" style="color:var(--muted)">▾</span>
+        <span style="display:flex;align-items:center;gap:10px"><button type="button" class="link" onclick="event.stopPropagation();openTeam('${t.id}')">Ver ficha</button><span id="chev-${t.id}" style="color:var(--muted)">▾</span></span>
       </div>
       <div id="team-body-${t.id}" style="display:none;padding:0 16px 16px;border-top:1px solid var(--border)">
         <p class="empty" style="margin-top:10px">Contacto: ${esc(t.phone||t.email)||'—'}</p>
@@ -1492,8 +1510,8 @@ function openArchivedTournament(id){
   const hasGroups=teams.some(x=>x.group==='A'||x.group==='B');
   const protest=standingsFrom(teams,matches).some(r=>r.protest);
   const tables = hasGroups
-    ? ['A','B'].map(g=>`<p class="fase-h">Grupo ${g}</p>${standingsTable(standingsFrom(teams,matches,g))}`).join('')
-    : standingsTable(standingsFrom(teams,matches));
+    ? ['A','B'].map(g=>`<p class="fase-h">Grupo ${g}</p>${standingsTable(standingsFrom(teams,matches,g),true)}`).join('')
+    : standingsTable(standingsFrom(teams,matches),true);
   const played=archivedMatchesSorted(t).filter(isPlayed);
   const results=played.length ? played.map(m=>{
     const o=matchOutcome(m), w=o?o.w:null, pens=hasPens(m), b=x=>(x&&x===w)?'b':'';
@@ -1631,7 +1649,7 @@ function matchOutcome(m){
 function hasPens(m){ return isPlayed(m) && m.hscore===m.ascore && m.hpen!=null && m.apen!=null; }
 function openModal(id){ const el=document.getElementById(id); if(el) el.classList.add('open'); }
 function closeModal(id){ const el=document.getElementById(id); if(el) el.classList.remove('open'); }
-function renderMatchViews(){ renderMatches(); renderResultados(); renderBracket(); renderStandings(); renderTeams(); if(detailId) renderDetail(); }
+function renderMatchViews(){ renderMatches(); renderResultados(); renderBracket(); renderStandings(); renderTeams(); if(detailId) renderDetail(); if(teamSheet.id) renderTeamSheet(); }
 
 // ---- cuadro automático: el ganador/perdedor pasa solo a su lugar en la fase siguiente ----
 function findSlot(ph,i){ return state.matches.find(m=>m.phase===ph && m.slot===i); }
@@ -1961,8 +1979,77 @@ function deleteAllMatches(){
   alert('Fixture borrado correctamente.');
 }
 // ---- detalle de partido (para todos; no cambia de pestaña) ----
-function openMatchDetail(id){ detailId=id; renderDetail(); openModal('detail-modal'); }
-function closeDetail(){ detailId=null; closeModal('detail-modal'); }
+function openMatchDetail(id){ detailId=id; teamSheet.id=null; renderDetail(); openModal('detail-modal'); }
+function closeDetail(){ detailId=null; teamSheet.id=null; closeModal('detail-modal'); }
+
+// ---- ficha de equipo: resultados, próximos partidos y plantel (se abre tocando el nombre de un equipo) ----
+let teamSheet = {id:null, tab:'resultados'};
+function teamLink(id,plain){
+  const name=esc(teamName(id));
+  if(plain || !id || !state.teams.some(t=>t.id===id)) return name;
+  return `<span class="tlink" onclick="event.stopPropagation();openTeam('${esc(id)}')">${name}</span>`;
+}
+function openTeam(id){
+  if(!state.teams.some(t=>t.id===id)) return;
+  detailId=null;
+  teamSheet={id, tab:teamSheet.id===id?teamSheet.tab:'resultados'};
+  renderTeamSheet(); openModal('detail-modal');
+}
+function teamSheetTab(tab){ teamSheet.tab=tab; renderTeamSheet(); }
+function teamSheetPhase(m){ return matchPhaseLabel(m)+(m.phase==='octavos'?(m.leg===2?' · Vuelta':' · Ida'):''); }
+function teamSheetResults(t){
+  const mine=state.matches.filter(m=>(m.home===t.id||m.away===t.id)&&isPlayed(m))
+    .sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (b.time||'').localeCompare(a.time||'') || matchRound(b)-matchRound(a));
+  if(!mine.length) return '<p class="empty">Todavía no jugó ningún partido.</p>';
+  let last='';
+  return mine.map(m=>{
+    const label=teamSheetPhase(m), head=label!==last?`<p class="fase-h">${esc(label)}</p>`:''; last=label;
+    const o=matchOutcome(m), pens=hasPens(m), w=o?o.w:null, b=id=>(id&&id===w)?'b':'';
+    const res=o ? (o.w===t.id?'g':'p') : 'e';
+    const sc=(v,pn)=>v+(pens?'<sup>('+pn+')</sup>':'');
+    return head+`<div class="mrow" style="cursor:default">
+      <div class="mdate">${fmtDate(m.date)}<br>${esc(matchTimeLabel(m))}</div>
+      <div class="mteams"><div class="${b(m.home)}">${teamLink(m.home)}${redBadge(m,'home')}</div><div class="${b(m.away)}">${teamLink(m.away)}${redBadge(m,'away')}</div></div>
+      <div class="mmid">${m.wo?'W.O.':pens?'Tras pen.':''}</div>
+      <div class="mscore"><div class="${b(m.home)}">${sc(m.hscore,m.hpen)}</div><div class="${b(m.away)}">${sc(m.ascore,m.apen)}</div></div>
+      <span class="rbadge ${res}">${res==='g'?'G':res==='p'?'P':'E'}</span>
+    </div>`;
+  }).join('');
+}
+function teamSheetUpcoming(t){
+  const mine=state.matches.filter(m=>(m.home===t.id||m.away===t.id)&&!isPlayed(m))
+    .sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999') || (a.time||'99:99').localeCompare(b.time||'99:99'));
+  if(!mine.length) return '<p class="empty">No tiene partidos pendientes.</p>';
+  let last='';
+  return mine.map(m=>{
+    const label=teamSheetPhase(m), head=label!==last?`<p class="fase-h">${esc(label)}</p>`:''; last=label;
+    return head+`<div class="mrow" style="cursor:default">
+      <div class="mdate">${m.date?fmtDate(m.date):'Sin día'}<br>${esc(matchTimeLabel(m))}</div>
+      <div class="mteams"><div>${teamLink(m.home)}</div><div>${teamLink(m.away)}</div></div>
+    </div>`;
+  }).join('');
+}
+function teamSheetRoster(t){
+  const players=state.players.filter(p=>p.team===t.id).sort(alphaName);
+  if(!players.length) return '<p class="empty">Todavía no hay jugadores inscriptos.</p>';
+  const goals={},yel={},red={};
+  state.goals.forEach(g=>{goals[g.player]=(goals[g.player]||0)+(Number(g.goals)||0);});
+  state.cards.forEach(c=>{ if(c.type==='Roja') red[c.player]=(red[c.player]||0)+1; else yel[c.player]=(yel[c.player]||0)+1; });
+  return `<p class="empty" style="margin:8px 0 0">${players.length} jugador${players.length===1?'':'es'}</p>`+players.map((p,i)=>`<div class="roster-row">
+    <div class="roster-n">${i+1}</div><div class="roster-name">${esc(p.name)}</div>
+    <div class="roster-stats">${goals[p.id]?`<span title="Goles">⚽ ${goals[p.id]}</span>`:''}${yel[p.id]?`<span title="Amarillas">🟨 ${yel[p.id]}</span>`:''}${red[p.id]?`<span title="Rojas">🟥 ${red[p.id]}</span>`:''}</div>
+  </div>`).join('');
+}
+function renderTeamSheet(){
+  const t=state.teams.find(x=>x.id===teamSheet.id), body=document.getElementById('detail-body');
+  if(!t||!body) return;
+  const tab=['resultados','partidos','plantilla'].includes(teamSheet.tab)?teamSheet.tab:'resultados';
+  const tabs=[['resultados','Resultados'],['partidos','Partidos'],['plantilla','Plantilla']]
+    .map(([k,l])=>`<button type="button" class="tsheet-tab${tab===k?' active':''}" onclick="teamSheetTab('${k}')">${l}</button>`).join('');
+  body.innerHTML=`<div class="tsheet-head">${clubBadge(t.id)}<div><h2>${esc(t.name)}</h2>${t.group?`<span class="badge ok">Grupo ${esc(t.group)}</span>`:''}</div></div>
+    <div class="tsheet-tabs">${tabs}</div>
+    ${tab==='plantilla'?teamSheetRoster(t):tab==='partidos'?teamSheetUpcoming(t):teamSheetResults(t)}`;
+}
 function editMatchFromDetail(){ if(detailId) editMatch(detailId); }
 function renderDetail(){
   const body = document.getElementById('detail-body');
@@ -1995,18 +2082,24 @@ function renderMatches(){
     const when=[fmtDate(m.date),matchTimeLabel(m)].filter(Boolean).join(' ');
     const home=state.teams.find(t=>t.id===m.home),away=state.teams.find(t=>t.id===m.away);
     const group=home?.group&&home.group===away?.group?'Grupo '+home.group:home?.group&&away?.group?'Cruce '+home.group+'–'+away.group:'';
-    return `<div class="pcard" onclick="openMatchDetail('${m.id}')"><div class="pinfo"><div class="pdate">${i+1}º partido · ${esc(when||'Sin día asignado')}${group?' · '+esc(group):''}${m.protest?' *':''}</div><div class="pteams"><span class="team-a">${esc(teamName(m.home))}</span><span class="vs-pill">VS</span><span class="team-a">${esc(teamName(m.away))}</span></div></div></div>`;
+    return `<div class="pcard" onclick="openMatchDetail('${m.id}')"><div class="pinfo"><div class="pdate">${i+1}º partido · ${esc(when||'Sin día asignado')}${group?' · '+esc(group):''}${m.protest?' *':''}</div><div class="pteams"><span class="team-a">${teamLink(m.home)}</span><span class="vs-pill">VS</span><span class="team-a">${teamLink(m.away)}</span></div></div></div>`;
   }).join('')).join('')+(list.some(m=>m.protest)?'<p class="empty">* Partido protestado</p>':'');
 }
 // ---- pestaña Resultados: agrupados por fase, como en la app de referencia ----
+// Rojas de cada equipo en un partido (se cuentan las tarjetas rojas cargadas con ese partido).
+function redBadge(m,side){
+  const team=side==='home'?m.home:m.away;
+  const n=state.cards.filter(c=>c.type==='Roja' && c.match===m.id && playerTeam(c.player)===team).length;
+  return n>0?`<span class="redbadge" title="Tarjetas rojas">${n}</span>`:'';
+}
 function resultRow(m){
   const o = matchOutcome(m), w = o ? o.w : null, pens = hasPens(m);
   const b = id => (id && id===w) ? 'b' : '';
   const sc = (v,p)=> v + (pens ? '<sup>('+p+')</sup>' : '');
   return `<div class="mrow" onclick="openMatchDetail('${m.id}')">
     <div class="mdate">${fmtDate(m.date)}<br>${esc(matchTimeLabel(m))}</div>
-    <div class="mteams"><div class="${b(m.home)}">${esc(teamName(m.home))}</div><div class="${b(m.away)}">${esc(teamName(m.away))}</div></div>
-    <div class="mmid">${m.wo?'W.O.':resultIsLocked(m)?'🔒 Bloqueado':pens?'Tras pen.':''}</div>
+    <div class="mteams"><div class="${b(m.home)}">${teamLink(m.home)}${redBadge(m,'home')}</div><div class="${b(m.away)}">${teamLink(m.away)}${redBadge(m,'away')}</div></div>
+    <div class="mmid">${m.wo?'W.O.':pens?'Tras pen.':''}</div>
     <div class="mscore"><div class="${b(m.home)}">${sc(m.hscore,m.hpen)}${m.protest?' *':''}</div><div class="${b(m.away)}">${sc(m.ascore,m.apen)}</div></div>
     <button class="link admin-only" onclick="event.stopPropagation();editMatch('${m.id}')">Editar</button>
   </div>`;
@@ -2293,10 +2386,13 @@ function renderGoals(){
   fillGoalSelects();
   const totals = {};
   state.goals.forEach(g=>{ totals[g.player]=(totals[g.player]||0)+g.goals; });
-  const rows = Object.entries(totals).map(([pid,tot])=>({name:playerName(pid), team:teamName(playerTeam(pid)), tot})).sort((a,b)=>b.tot-a.tot);
+  const rows = Object.entries(totals).map(([pid,tot])=>({pid, name:playerName(pid), teamId:playerTeam(pid), team:teamName(playerTeam(pid)), tot}))
+    .sort((a,b)=>b.tot-a.tot || a.name.localeCompare(b.name,'es',{sensitivity:'base'}));
+  // Puesto: los que empatan en goles comparten número (1, 2, 2, 4...), como en la app de referencia.
+  rows.forEach((r,i)=>{ r.rank = i>0 && r.tot===rows[i-1].tot ? rows[i-1].rank : i+1; });
   const sc = document.getElementById('scorers-list');
-  sc.innerHTML = rows.length? `<div class="table-wrap"><table><thead><tr><th>Jugador</th><th>Equipo</th><th class="num">Goles</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td class="team-a">${esc(r.name)}</td><td>${esc(r.team)}</td><td class="num" style="font-weight:700;color:var(--primary)">${r.tot}</td></tr>`).join('')}
+  sc.innerHTML = rows.length? `<div class="table-wrap"><table class="scorers-table"><thead><tr><th>#</th><th>Jugador</th><th class="num">Goles</th></tr></thead><tbody>
+    ${rows.map(r=>{ const link=r.teamId&&state.teams.some(t=>t.id===r.teamId); return `<tr${link?` style="cursor:pointer" onclick="openTeam('${esc(r.teamId)}')"`:''}><td class="num"><span class="standings-rank">${r.rank}</span></td><td><div class="team-a">${esc(r.name)}</div><div class="scorers-team">${link?clubBadge(r.teamId):''}<span>${esc(r.team)}</span></div></td><td class="num" style="font-weight:700;color:var(--primary);font-size:1.1rem">${r.tot}</td></tr>`; }).join('')}
   </tbody></table></div>` : '<p class="empty">Todavía no hay goles cargados.</p>';
   const log = document.getElementById('goals-log');
   log.innerHTML = state.goals.length? `<div class="table-wrap"><table><thead><tr><th>Jugador</th><th>Equipo</th><th class="num">Goles</th><th>Partido</th><th></th></tr></thead><tbody>
@@ -2580,9 +2676,9 @@ function standingsFrom(allTeams, allMatches, group){
   });
   return Object.values(stats).map(s=>({...s, dg:s.gf-s.gc, pts:s.g*3+s.e})).sort((a,b)=> b.pts-a.pts || b.dg-a.dg || b.gf-a.gf || a.name.localeCompare(b.name));
 }
-function standingsTable(rows){
+function standingsTable(rows,plainNames){
   return `<div class="table-wrap"><table class="standings-table"><thead><tr><th>#</th><th>Equipos</th><th class="num">PJ</th><th class="num">G</th><th class="num">E</th><th class="num">P</th><th class="num">GF</th><th class="num">GC</th><th class="num">DG</th><th class="num">Pts</th></tr></thead><tbody>
-  ${rows.map((r,i)=>`<tr><td class="num"><span class="standings-rank${i>=rows.length-4?' marked':''}">${i+1}</span></td><td class="standings-team"><span class="standings-team-label">${clubBadge(r.id)}<span>${esc(r.name)}${r.protest?' *':''}</span></span></td><td class="num">${r.pj}</td><td class="num">${r.g}</td><td class="num">${r.e}</td><td class="num">${r.p}</td><td class="num">${r.gf}</td><td class="num">${r.gc}</td><td class="num">${r.dg}</td><td class="num standings-points">${r.pts}</td></tr>`).join('')}
+  ${rows.map((r,i)=>`<tr><td class="num"><span class="standings-rank${i>=rows.length-4?' marked':''}">${i+1}</span></td><td class="standings-team"><span class="standings-team-label">${clubBadge(r.id)}<span>${plainNames?esc(r.name):teamLink(r.id)}${r.protest?' *':''}</span></span></td><td class="num">${r.pj}</td><td class="num">${r.g}</td><td class="num">${r.e}</td><td class="num">${r.p}</td><td class="num">${r.gf}</td><td class="num">${r.gc}</td><td class="num">${r.dg}</td><td class="num standings-points">${r.pts}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 function renderStandings(){
