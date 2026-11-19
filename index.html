@@ -321,7 +321,8 @@ body{animation:app-content-enter .24s ease-out;}
       <p class="empty" style="margin:6px 0 2px">Monto por tarjeta (se calcula solo; podés cambiarlo):</p>
       <div class="grid" style="margin-bottom:8px">
         <div><label for="export-amt-yellow">🟨 Amarilla</label><input type="number" min="0" step="100" id="export-amt-yellow" value="5000" oninput="saveCardAmounts()"></div>
-        <div><label for="export-amt-red">🟥 Roja</label><input type="number" min="0" step="100" id="export-amt-red" value="20000" oninput="saveCardAmounts()"></div>
+        <div><label for="export-amt-red">🟥 Roja directa</label><input type="number" min="0" step="100" id="export-amt-red" value="20000" oninput="saveCardAmounts()"></div>
+        <div><label for="export-amt-double">🟥 Roja por doble amarilla</label><input type="number" min="0" step="100" id="export-amt-double" value="10000" oninput="saveCardAmounts()"></div>
       </div>
       <p class="empty" id="export-msg" style="display:none;color:var(--danger)"></p>
       <button class="btn small" onclick="exportExcel()">Descargar Excel</button>
@@ -411,8 +412,9 @@ body{animation:app-content-enter .24s ease-out;}
       <h2>Transferir jugador</h2>
       <div class="grid">
         <div class="full"><label>Ventana</label><select id="tr-window"></select></div>
+        <div><label>Club de origen</label><select id="tr-from" onchange="fillTransferPlayers()"></select></div>
         <div><label>Jugador</label><select id="tr-player"></select></div>
-        <div><label>Nuevo equipo</label><select id="tr-team"></select></div>
+        <div class="full"><label>Club al que se transfiere</label><select id="tr-team"></select></div>
       </div>
       <button class="btn" onclick="doTransfer()">Transferir</button>
       <p class="empty" id="tr-msg" style="display:none"></p>
@@ -428,7 +430,7 @@ body{animation:app-content-enter .24s ease-out;}
       <div class="grid">
         <div><label>Equipo</label><select id="c-team" onchange="updatePlayerSelectForTeam('c-team','c-player')"></select></div>
         <div><label>Jugador</label><select id="c-player"></select></div>
-        <div><label>Tipo</label><select id="c-type"><option value="Amarilla">Amarilla</option><option value="Roja">Roja</option></select></div>
+        <div><label>Tipo</label><select id="c-type"><option value="Amarilla">Amarilla</option><option value="Roja">Roja directa</option><option value="RojaDoble">Roja por doble amarilla</option></select></div>
         <div class="full"><label>Partido (opcional)</label><select id="c-match"><option value="">—</option></select></div>
       </div>
       <button class="btn" onclick="addCard()">Cargar tarjeta</button>
@@ -1658,8 +1660,8 @@ function finishTournament(){
     const mine=state.cards.filter(c=>c.player===pid), red=mine.filter(c=>c.type==='Roja').length, yel=mine.length-red;
     const pending=suspensionInfo(pid,yel,red).pending;
     if(pending>0) carriedSusp[pid]=pending;
-    // Amarillas sueltas: las que sobran después de formar fechas de suspensión (3 amarillas = 1 fecha).
-    const loose=(yel+(parseInt(state.carriedYellows?.[pid])||0))%YELLOWS_PER_SUSPENSION;
+    // Las amarillas ya no generan suspensión: no se arrastran.
+    const loose=0; // las amarillas ya no acumulan suspensión, no pasan al torneo siguiente
     if(loose>0) carriedYel[pid]=loose;
   });
   const carriedFines=state.fines.filter(f=>f.status!=='Pagada').map(f=>({...JSON.parse(JSON.stringify(f)),carriedFrom:f.carriedFrom||name}));
@@ -2035,9 +2037,9 @@ function renderMatchPanel(id){
   el.innerHTML = `
     <p class="fase-h">Goles y tarjetas de este partido</p>
     <div class="row"><select id="qg-player-${id}">${opts}</select><input type="number" min="1" value="1" id="qg-goals-${id}" style="max-width:64px"><button class="btn small" onclick="addQuickGoal('${id}')">+ Gol</button></div>
-    <div class="row" style="margin-top:6px"><select id="qc-player-${id}">${opts}</select><select id="qc-type-${id}" style="max-width:110px"><option value="Amarilla">Amarilla</option><option value="Roja">Roja</option></select><button class="btn small" onclick="addQuickCard('${id}')">+ Tarjeta</button></div>
+    <div class="row" style="margin-top:6px"><select id="qc-player-${id}">${opts}</select><select id="qc-type-${id}" style="max-width:170px"><option value="Amarilla">Amarilla</option><option value="Roja">Roja directa</option><option value="RojaDoble">Roja por doble amarilla</option></select><button class="btn small" onclick="addQuickCard('${id}')">+ Tarjeta</button></div>
     ${goals.length?`<p class="empty" style="margin-top:8px">${goals.map(g=>`⚽ ${esc(playerName(g.player))} (${g.goals}) <button class="link danger" onclick="deleteGoal('${g.id}');renderMatchPanel('${id}')">x</button>`).join(' &nbsp; ')}</p>`:''}
-    ${cards.length?`<p class="empty">${cards.map(c=>`${c.type==='Roja'?'🟥':'🟨'} ${esc(playerName(c.player))} <button class="link danger" onclick="deleteCard('${c.id}');renderMatchPanel('${id}')">x</button>`).join(' &nbsp; ')}</p>`:''}`;
+    ${cards.length?`<p class="empty">${cards.map(c=>`${c.type==='Roja'?'🟥':'🟨'}${c.doble?'<small title="Roja por doble amarilla"> (doble amarilla)</small>':''} ${esc(playerName(c.player))} <button class="link danger" onclick="deleteCard('${c.id}');renderMatchPanel('${id}')">x</button>`).join(' &nbsp; ')}</p>`:''}`;
 }
 function deleteAllMatches(){
   if(!isAdmin) return;
@@ -2143,7 +2145,7 @@ function renderDetail(){
     ${played?`<p class="empty" style="text-align:center;margin:0">${m.wo?'Finalizado por W.O. (walkover)':'Finalizado'}${pens?' — penales '+m.hpen+' - '+m.apen:''}</p>`:''}
     ${m.protest?'<p class="empty">* Partido protestado</p>':''}
     ${goals.length?`<p class="fase-h">Goles</p>${goals.map(g=>`<div>⚽ ${esc(playerName(g.player))} <span class="empty">(${esc(teamName(playerTeam(g.player)))})</span>${g.goals>1?' x'+g.goals:''}</div>`).join('')}`:''}
-    ${cards.length?`<p class="fase-h">Tarjetas</p>${cards.map(c=>`<div>${c.type==='Roja'?'🟥':'🟨'} ${esc(playerName(c.player))} <span class="empty">(${esc(teamName(playerTeam(c.player)))})</span></div>`).join('')}`:''}
+    ${cards.length?`<p class="fase-h">Tarjetas</p>${cards.map(c=>`<div>${c.type==='Roja'?'🟥':'🟨'}${c.doble?'<small title="Roja por doble amarilla"> (doble amarilla)</small>':''} ${esc(playerName(c.player))} <span class="empty">(${esc(teamName(playerTeam(c.player)))})</span></div>`).join('')}`:''}
     <button class="btn small admin-only" style="margin-top:12px" onclick="editMatchFromDetail()">Editar partido</button>`;
 }
 
@@ -2423,7 +2425,7 @@ function addQuickCard(matchId){
   if(!isAdmin) return;
   const player = document.getElementById('qc-player-'+matchId).value;
   if(!player) return;
-  state.cards.push({id:'c'+Date.now(), player, type:document.getElementById('qc-type-'+matchId).value, match:matchId});
+  state.cards.push({id:'c'+Date.now(), player, ...cardFromSelect(document.getElementById('qc-type-'+matchId).value), match:matchId});
   persist(); renderMatchPanel(matchId); renderCards();
 }
 
@@ -2481,11 +2483,13 @@ function fillDisciplinaSelects(){
   fillTeamPlayerSelects('f-team','f-player');
   fillSelect('c-match', '<option value="">—</option>' + state.matches.map(m=>`<option value="${m.id}">${m.date||'s/f'} ${esc(teamName(m.home))} vs ${esc(teamName(m.away))}</option>`).join(''));
 }
+// "Roja por doble amarilla" se guarda como roja (type 'Roja') con la marca doble:true, así todo el resto del sistema la cuenta como roja.
+function cardFromSelect(v){ return v==='RojaDoble'?{type:'Roja',doble:true}:{type:v}; }
 function addCard(){
   if(!isAdmin) return;
   const player = document.getElementById('c-player').value;
   if(!player) return;
-  state.cards.push({id:'c'+Date.now(), player, type:document.getElementById('c-type').value, match:document.getElementById('c-match').value||null});
+  state.cards.push({id:'c'+Date.now(), player, ...cardFromSelect(document.getElementById('c-type').value), match:document.getElementById('c-match').value||null});
   persist(); renderCards();
 }
 function deleteCard(id){
@@ -2499,7 +2503,8 @@ function suspensionInfo(pid, amarillas, rojas){
   const carried = Math.max(0, parseInt(state.carriedSuspensions?.[pid])||0);
   // carriedYellows: amarillas sueltas (que no llegaron a una fecha) del torneo anterior; se suman a las nuevas.
   const carriedY = Math.max(0, parseInt(state.carriedYellows?.[pid])||0);
-  const total = rojas + Math.floor((amarillas+carriedY)/YELLOWS_PER_SUSPENSION) + carried;
+  // Solo las tarjetas rojas (directas o por doble amarilla) generan fecha de suspensión; las amarillas no suspenden.
+  const total = rojas + carried;
   const adjust = state.suspensionsServed[pid] || 0;
   const pending = Math.max(0, total + adjust);
   return {total, pending};
@@ -2689,8 +2694,17 @@ function fillTransferSelects(){
   if(!document.getElementById('tr-window')) return;
   const openWins = state.windows.filter(w=>w.open);
   fillSelect('tr-window', openWins.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('') || '<option value="">Sin ventanas abiertas</option>');
-  fillSelect('tr-player', sortedPlayers().map(p=>`<option value="${p.id}">${esc(p.name)} (${esc(teamName(p.team))})</option>`).join('') || '<option value="">Sin jugadores</option>');
-  fillSelect('tr-team', sortedTeams().map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('') || '<option value="">Sin equipos</option>');
+  // Primero el club de origen (solo clubes con jugadores), luego sus jugadores y por último el club de destino.
+  const withPlayers = sortedTeams().filter(t=>state.players.some(p=>p.team===t.id));
+  fillSelect('tr-from', withPlayers.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('') || '<option value="">Sin clubes con jugadores</option>');
+  fillTransferPlayers();
+}
+function fillTransferPlayers(){
+  if(!document.getElementById('tr-player')) return;
+  const from = document.getElementById('tr-from')?.value || '';
+  fillSelect('tr-player', sortedPlayers().filter(p=>p.team===from).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('') || '<option value="">Sin jugadores en este club</option>');
+  // El club de destino no puede ser el mismo que el de origen.
+  fillSelect('tr-team', sortedTeams().filter(t=>t.id!==from).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('') || '<option value="">Sin equipos</option>');
 }
 async function doTransfer(){
   if(!isAdmin||!requirePlayerStorage()) return;
@@ -2702,6 +2716,7 @@ async function doTransfer(){
   const p = state.players.find(x=>x.id===player);
   if(!p || !newTeam) return;
   const from = p.team;
+  if(newTeam===from){msg.textContent='El club de destino no puede ser el mismo que el de origen.';msg.style.display='block';return;}
   if(registrationClosed(newTeam)){msg.textContent='Inscripción cerrada: el equipo de destino ya disputó cinco partidos.';msg.style.display='block';return;}
   p.team = newTeam;
   state.transfers.push({id:'tf'+Date.now(), window:win, player, from, to:newTeam});
@@ -2781,17 +2796,17 @@ function toggleExportPanel(){
 function exportToggleAll(on){ document.querySelectorAll('.export-opt').forEach(c=>{c.checked=on;}); }
 function selectedExportOptions(){ return new Set([...document.querySelectorAll('.export-opt:checked')].map(c=>c.value)); }
 function cardAmount(id,def){ const v=Number(document.getElementById(id)?.value); return Number.isFinite(v)&&v>=0?v:def; }
-function saveCardAmounts(){ try{localStorage.setItem('liga-card-amounts',JSON.stringify({y:cardAmount('export-amt-yellow',5000),r:cardAmount('export-amt-red',20000)}));}catch(e){} }
+function saveCardAmounts(){ try{localStorage.setItem('liga-card-amounts',JSON.stringify({y:cardAmount('export-amt-yellow',5000),r:cardAmount('export-amt-red',20000),d:cardAmount('export-amt-double',10000)}));}catch(e){} }
 function loadCardAmounts(){
   try{const a=JSON.parse(localStorage.getItem('liga-card-amounts')||'null');
-    if(a){const y=document.getElementById('export-amt-yellow'),r=document.getElementById('export-amt-red');if(y&&a.y>=0)y.value=a.y;if(r&&a.r>=0)r.value=a.r;}}catch(e){}
+    if(a){const y=document.getElementById('export-amt-yellow'),r=document.getElementById('export-amt-red'),d=document.getElementById('export-amt-double');if(y&&a.y>=0)y.value=a.y;if(r&&a.r>=0)r.value=a.r;if(d&&a.d>=0)d.value=a.d;}}catch(e){}
 }
-// Hoja única de tarjetas: jugador, club, tipo y monto (amarilla/roja según lo marcado).
+// Hoja única de tarjetas: jugador, club, tipo y monto (amarilla 5000, roja directa 20000, roja por doble amarilla 10000; editables).
 function cardRows(opts){
-  const yel=cardAmount('export-amt-yellow',5000), red=cardAmount('export-amt-red',20000);
+  const yel=cardAmount('export-amt-yellow',5000), red=cardAmount('export-amt-red',20000), dbl=cardAmount('export-amt-double',10000);
   return state.cards.filter(c=>c.type==='Roja'?opts.has('rojas'):opts.has('amarillas')).map(c=>{
     const isRed=c.type==='Roja';
-    return {Jugador:playerName(c.player), Club:teamName(playerTeam(c.player)), Tarjeta:isRed?'Roja':'Amarilla', Monto:isRed?red:yel};
+    return {Jugador:playerName(c.player), Club:teamName(playerTeam(c.player)), Tarjeta:isRed?(c.doble?'Roja por doble amarilla':'Roja directa'):'Amarilla', Monto:isRed?(c.doble?dbl:red):yel};
   }).sort((a,b)=>String(a.Club).localeCompare(String(b.Club),'es')||String(a.Jugador).localeCompare(String(b.Jugador),'es'));
 }
 function buildWorkbook(opts){
