@@ -1,4 +1,4 @@
-const CACHE = 'liga-crm-rounds-time-v9';
+const CACHE = 'liga-crm-rounds-time-v11';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-transparent-v3-192.png', './logo-liga.png', './icon-transparent-v3-512.png', './apple-touch-transparent-v3.png'];
 // Librerías externas que la app necesita para arrancar sin conexión (Firebase y Excel).
 const CDN_HOSTS = ['www.gstatic.com', 'cdnjs.cloudflare.com'];

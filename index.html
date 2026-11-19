@@ -248,6 +248,13 @@ body{animation:app-content-enter .24s ease-out;}
         <button class="link" onclick="toggleChangePass()">Cambiar contraseña</button>
         <button class="link danger" onclick="logout()">Salir</button>
 
+        <details id="grace-box"><summary>Inscripción de jugadores · desbloqueo temporal</summary>
+          <p class="empty">Mientras la fecha elegida no haya pasado, se pueden agregar jugadores y hacer transferencias aunque el equipo tenga 5 o más partidos. Al terminar ese día el bloqueo vuelve solo.</p>
+          <p class="empty"><b>Es de un solo uso:</b> una vez vencido o terminado no se puede volver a activar. Mientras no venza, podés ajustar las fechas.</p>
+          <div class="grid"><div><label for="grace-from">Desde (inclusive)</label><input type="date" id="grace-from"></div><div><label for="grace-date">Hasta (inclusive)</label><input type="date" id="grace-date"></div></div>
+          <div class="row"><button class="btn small" id="grace-save" onclick="saveRegistrationGrace()">Guardar</button><button class="btn ghost small" id="grace-clear" onclick="clearRegistrationGrace()">Terminar desbloqueo</button></div>
+          <p class="empty" id="grace-status" role="status"></p>
+        </details>
         <details><summary>Cuentas de delegados · insignias directas</summary>
           <p class="empty">Creá una cuenta por delegado y asignale su club. Luego podrá publicar su insignia sin aprobación.</p>
           <label>Club<select id="delegate-club"></select></label>
@@ -296,8 +303,28 @@ body{animation:app-content-enter .24s ease-out;}
 
   <div class="card">
     <div class="row" style="justify-content:space-between;align-items:center">
-      <span style="font-size:.85rem;color:var(--muted)">Descargá equipos, jugadores, partidos, resultados, goleadores y clasificación</span>
-      <button class="btn small" onclick="exportExcel()">Exportar a Excel</button>
+      <span style="font-size:.85rem;color:var(--muted)">Elegí qué descargar: equipos, jugadores, partidos, goleadores, tarjetas, multas y clasificación</span>
+      <button class="btn small" onclick="toggleExportPanel()">Exportar a Excel</button>
+    </div>
+    <div id="export-panel" style="display:none;margin-top:12px">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:700;color:var(--text)"><input type="checkbox" id="export-all" onchange="exportToggleAll(this.checked)"> Seleccionar todo</label>
+      <div class="grid" style="margin:8px 0">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="equipos" checked> Equipos</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="jugadores" checked> Jugadores</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="partidos" checked> Partidos</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="goleadores" checked> Goleadores</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="amarillas" checked> Tarjetas amarillas</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="rojas" checked> Tarjetas rojas</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="multas" checked> Multas</label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="tablas" checked> Tabla de posiciones</label>
+      </div>
+      <p class="empty" style="margin:6px 0 2px">Monto por tarjeta (se calcula solo; podés cambiarlo):</p>
+      <div class="grid" style="margin-bottom:8px">
+        <div><label for="export-amt-yellow">🟨 Amarilla</label><input type="number" min="0" step="100" id="export-amt-yellow" value="5000" oninput="saveCardAmounts()"></div>
+        <div><label for="export-amt-red">🟥 Roja</label><input type="number" min="0" step="100" id="export-amt-red" value="20000" oninput="saveCardAmounts()"></div>
+      </div>
+      <p class="empty" id="export-msg" style="display:none;color:var(--danger)"></p>
+      <button class="btn small" onclick="exportExcel()">Descargar Excel</button>
     </div>
   </div>
 
@@ -1057,7 +1084,16 @@ function teamPlayedCount(teamId){
 // El cierre de inscripción es por torneo: la clave incluye el identificador del torneo activo.
 // Así el cierre sigue siendo irreversible dentro de un torneo, pero el torneo siguiente empieza con todos abiertos.
 function closureKey(teamId){ return (state.settings?.activeTournamentId||'')+'_'+teamId; }
+// Desbloqueo temporal: el administrador elige una fecha límite (Configuración). Hasta el final de ese día
+// se permiten altas y transferencias aunque el equipo tenga 5 o más partidos. No se graba ningún cierre nuevo.
+function graceNum(k){ const v=Number(state.settings?.[k]); return Number.isFinite(v)&&v>0?v:0; }
+function registrationGraceUntil(){ return graceNum('registrationGraceUntil'); }
+function registrationGraceFrom(){ return graceNum('registrationGraceFrom'); }
+// Un solo uso: una vez vencido (o terminado antes de tiempo) el desbloqueo no se puede volver a crear.
+function registrationGraceActive(){ const u=registrationGraceUntil(); return u>Date.now() && registrationGraceFrom()<=Date.now(); }
+function registrationGraceSpent(){ const u=registrationGraceUntil(); return u>0 && u<=Date.now(); }
 function registrationClosed(teamId){
+  if(registrationGraceActive()) return false;
   // Cierre permanente: no depende del rol (también bloquea al administrador).
   const closed=state.registrationClosedTeams||{};
   // Las claves antiguas (solo el ID del equipo) pertenecen al primer torneo: valen mientras no se haya archivado ninguno.
@@ -1110,7 +1146,45 @@ function toggleSettingsPanel(){
   el.style.display = el.style.display==='none' ? 'block' : 'none';
   if(el.style.display==='block') renderSettingsPanel();
 }
-function renderSettingsPanel(){ renderDelegateAccess(); }
+function renderSettingsPanel(){ renderDelegateAccess(); renderRegistrationGrace(); }
+function graceDateToMs(v,endOfDay){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||''); if(!m) return 0;
+  return endOfDay?new Date(+m[1],+m[2]-1,+m[3],23,59,59,999).getTime():new Date(+m[1],+m[2]-1,+m[3],0,0,0,0).getTime();
+}
+function graceMsToDate(ms){ const d=new Date(ms), pad=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function renderRegistrationGrace(){
+  const fromEl=document.getElementById('grace-from'), toEl=document.getElementById('grace-date'), st=document.getElementById('grace-status');
+  if(!fromEl||!toEl||!st) return;
+  const from=registrationGraceFrom(), until=registrationGraceUntil(), spent=registrationGraceSpent();
+  fromEl.value=from?graceMsToDate(from):''; toEl.value=until?graceMsToDate(until):'';
+  [fromEl,toEl,document.getElementById('grace-save'),document.getElementById('grace-clear')].forEach(el=>{if(el) el.disabled=spent;});
+  if(spent) st.textContent='El desbloqueo temporal ya fue utilizado (del '+new Date(from||until).toLocaleDateString('es-AR')+' al '+new Date(until).toLocaleDateString('es-AR')+'). No se puede volver a activar.';
+  else if(registrationGraceActive()) st.textContent='Desbloqueo ACTIVO hasta el '+new Date(until).toLocaleDateString('es-AR')+' (inclusive).';
+  else if(until) st.textContent='Programado: del '+new Date(from).toLocaleDateString('es-AR')+' al '+new Date(until).toLocaleDateString('es-AR')+'. Todavía no empezó.';
+  else st.textContent='Sin desbloqueo: rige el bloqueo normal (5 partidos). Se puede usar una sola vez.';
+}
+function saveRegistrationGrace(){
+  if(!isAdmin) return;
+  if(registrationGraceSpent()){alert('El desbloqueo temporal ya fue utilizado y no se puede volver a activar.');return;}
+  const from=graceDateToMs(document.getElementById('grace-from').value,false);
+  const until=graceDateToMs(document.getElementById('grace-date').value,true);
+  if(!from||!until){alert('Elegí la fecha de inicio y la de fin.');return;}
+  if(until<=Date.now()){alert('La fecha de fin tiene que ser hoy o posterior.');return;}
+  if(until<from){alert('La fecha de fin no puede ser anterior a la de inicio.');return;}
+  if(!confirm('El desbloqueo es de un solo uso.\nDel '+new Date(from).toLocaleDateString('es-AR')+' al '+new Date(until).toLocaleDateString('es-AR')+' (inclusive). ¿Confirmás?')) return;
+  state.settings.registrationGraceFrom=from; state.settings.registrationGraceUntil=until;
+  persist(); renderAll(); renderRegistrationGrace();
+}
+function clearRegistrationGrace(){
+  if(!isAdmin||registrationGraceSpent()) return;
+  if(registrationGraceActive()){
+    if(!confirm('Esto termina el desbloqueo ahora y ya no se podrá volver a usar. ¿Confirmás?')) return;
+    state.settings.registrationGraceUntil=Date.now(); // queda como usado
+  } else { // programado pero todavía no empezó: no se usó, se cancela
+    state.settings.registrationGraceFrom=0; state.settings.registrationGraceUntil=0;
+  }
+  persist(); renderAll(); renderRegistrationGrace();
+}
 function login(){
   const email = (document.getElementById('admin-email')?.value || '').trim().toLowerCase();
   const val = document.getElementById('admin-pass').value;
@@ -2699,34 +2773,55 @@ function renderStandings(){
 }
 
 // ---- export ----
-function buildWorkbook(){
+function toggleExportPanel(){
+  const el=document.getElementById('export-panel'); if(!el) return;
+  loadCardAmounts();
+  el.style.display=el.style.display==='none'?'block':'none';
+}
+function exportToggleAll(on){ document.querySelectorAll('.export-opt').forEach(c=>{c.checked=on;}); }
+function selectedExportOptions(){ return new Set([...document.querySelectorAll('.export-opt:checked')].map(c=>c.value)); }
+function cardAmount(id,def){ const v=Number(document.getElementById(id)?.value); return Number.isFinite(v)&&v>=0?v:def; }
+function saveCardAmounts(){ try{localStorage.setItem('liga-card-amounts',JSON.stringify({y:cardAmount('export-amt-yellow',5000),r:cardAmount('export-amt-red',20000)}));}catch(e){} }
+function loadCardAmounts(){
+  try{const a=JSON.parse(localStorage.getItem('liga-card-amounts')||'null');
+    if(a){const y=document.getElementById('export-amt-yellow'),r=document.getElementById('export-amt-red');if(y&&a.y>=0)y.value=a.y;if(r&&a.r>=0)r.value=a.r;}}catch(e){}
+}
+// Hoja única de tarjetas: jugador, club, tipo y monto (amarilla/roja según lo marcado).
+function cardRows(opts){
+  const yel=cardAmount('export-amt-yellow',5000), red=cardAmount('export-amt-red',20000);
+  return state.cards.filter(c=>c.type==='Roja'?opts.has('rojas'):opts.has('amarillas')).map(c=>{
+    const isRed=c.type==='Roja';
+    return {Jugador:playerName(c.player), Club:teamName(playerTeam(c.player)), Tarjeta:isRed?'Roja':'Amarilla', Monto:isRed?red:yel};
+  }).sort((a,b)=>String(a.Club).localeCompare(String(b.Club),'es')||String(a.Jugador).localeCompare(String(b.Jugador),'es'));
+}
+function buildWorkbook(opts){
+  opts = opts || new Set(['equipos','jugadores','partidos','goleadores','amarillas','rojas','multas','tablas']);
   const wb = XLSX.utils.book_new();
-  const equipos = sortedTeams().map(t=>({Equipo:t.name, Telefono:t.phone, Email:t.email}));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(equipos), 'Equipos');
-  const jugadores = sortedPlayers().map(p=>{ const r={Jugador:p.name, Equipo:teamName(p.team)}; if(isAdmin) r['N.º de cédula']=p.document; return r; });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(jugadores), 'Jugadores');
-  const partidos = state.matches.map(m=>({Jornada:matchRound(m), Fecha:m.date, Comienzo:m.time, Finalizacion:m.endTime||'', W_O:m.wo?'Sí':'No', Fase:matchPhaseLabel(m), Local:teamName(m.home), Visitante:teamName(m.away), GolesLocal:m.hscore, GolesVisitante:m.ascore, PenalesLocal:m.hpen, PenalesVisitante:m.apen, Protestado:m.protest?'Sí':'No'}));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(partidos), 'Partidos');
-  const totals = {};
-  state.goals.forEach(g=>{ totals[g.player]=(totals[g.player]||0)+g.goals; });
-  const goleadores = Object.entries(totals).map(([pid,tot])=>({Jugador:playerName(pid), Equipo:teamName(playerTeam(pid)), Goles:tot})).sort((a,b)=>b.Goles-a.Goles);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(goleadores), 'Goleadores');
-  const tarjetas = state.cards.map(c=>({Jugador:playerName(c.player), Equipo:teamName(playerTeam(c.player)), Tipo:c.type}));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tarjetas), 'Tarjetas');
-  const multas = state.fines.map(f=>({Jugador:playerName(f.player), Monto:f.amount, Motivo:f.reason, Estado:f.status}));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(multas), 'Multas');
-  const toRow = r=>({Equipo:r.name, PJ:r.pj, G:r.g, E:r.e, P:r.p, GF:r.gf, GC:r.gc, DG:r.dg, Pts:r.pts, Protestado:r.protest?'Sí':'No'});
-  const hasGroups = state.teams.some(t=>t.group==='A'||t.group==='B');
-  if(hasGroups){
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(computeStandings('A').map(toRow)), 'Tabla Grupo A');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(computeStandings('B').map(toRow)), 'Tabla Grupo B');
-  } else {
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(computeStandings().map(toRow)), 'Tabla');
+  const add=(rows,sheet)=>XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length?rows:[{}]), sheet);
+  if(opts.has('equipos')) add(sortedTeams().map(t=>({Equipo:t.name, Telefono:t.phone, Email:t.email})),'Equipos');
+  if(opts.has('jugadores')) add(sortedPlayers().map(p=>{ const r={Jugador:p.name, Equipo:teamName(p.team)}; if(isAdmin) r['N.º de cédula']=p.document; return r; }),'Jugadores');
+  if(opts.has('partidos')) add(state.matches.map(m=>({Jornada:matchRound(m), Fecha:m.date, Comienzo:m.time, Finalizacion:m.endTime||'', W_O:m.wo?'Sí':'No', Fase:matchPhaseLabel(m), Local:teamName(m.home), Visitante:teamName(m.away), GolesLocal:m.hscore, GolesVisitante:m.ascore, PenalesLocal:m.hpen, PenalesVisitante:m.apen, Protestado:m.protest?'Sí':'No'})),'Partidos');
+  if(opts.has('goleadores')){
+    const totals = {};
+    state.goals.forEach(g=>{ totals[g.player]=(totals[g.player]||0)+g.goals; });
+    add(Object.entries(totals).map(([pid,tot])=>({Jugador:playerName(pid), Equipo:teamName(playerTeam(pid)), Goles:tot})).sort((a,b)=>b.Goles-a.Goles),'Goleadores');
+  }
+  if(opts.has('amarillas')||opts.has('rojas')) add(cardRows(opts),'Tarjetas');
+  if(opts.has('multas')) add(state.fines.map(f=>({Jugador:playerName(f.player), Equipo:teamName(playerTeam(f.player)), Monto:f.amount, Motivo:f.reason, Estado:f.status})),'Multas');
+  if(opts.has('tablas')){
+    const toRow = r=>({Equipo:r.name, PJ:r.pj, G:r.g, E:r.e, P:r.p, GF:r.gf, GC:r.gc, DG:r.dg, Pts:r.pts, Protestado:r.protest?'Sí':'No'});
+    if(state.teams.some(t=>t.group==='A'||t.group==='B')){
+      add(computeStandings('A').map(toRow),'Tabla Grupo A');
+      add(computeStandings('B').map(toRow),'Tabla Grupo B');
+    } else add(computeStandings().map(toRow),'Tabla');
   }
   return wb;
 }
 function exportExcel(){
-  const wb = buildWorkbook();
+  const opts=selectedExportOptions(), msg=document.getElementById('export-msg');
+  if(!opts.size){ if(msg){msg.textContent='Elegí al menos una opción para descargar.';msg.style.display='block';} return; }
+  if(msg) msg.style.display='none';
+  const wb = buildWorkbook(opts);
   const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
   const blob = new Blob([out], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   saveBlob(blob, 'liga-amateur.xlsx');
@@ -2903,12 +2998,16 @@ function buildSecurityRules(adminUid){
   additions['liga-delegados']['.read']=admin;
   additions['liga-delegados']['.write']=admin;
   additions['liga-insignias']['$club']['.write']="("+admin+") || (auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-delegados').child(auth.uid).child('team').val() === $club)";
-  const delegateCreate="auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-players/v').val() === 2 && !data.exists() && newData.exists() && root.child('liga-delegados').child(auth.uid).child('team').isString() && newData.child('team').val() === root.child('liga-delegados').child(auth.uid).child('team').val() && root.child('liga-data/registrationClosedTeams').child(newData.child('team').val()).val() !== true";
-  const playerWrite="("+admin+" && (data.exists() || root.child('liga-data/registrationClosedTeams').child(newData.child('team').val()).val() !== true)) || ("+delegateCreate+")";
+  const graceOpen="(root.child('liga-data/settings/registrationGraceUntil').isNumber() && root.child('liga-data/settings/registrationGraceUntil').val() > now && root.child('liga-data/settings/registrationGraceFrom').isNumber() && root.child('liga-data/settings/registrationGraceFrom').val() <= now)";
+  // El cierre es por torneo: la clave es <torneoActivo>_<equipo> (si todavía no hay torneo activo, solo <equipo>).
+  const teamExpr="newData.child('team').val()";
+  const openFor="((!root.child('liga-data/settings/activeTournamentId').exists() && root.child('liga-data/registrationClosedTeams').child("+teamExpr+").val() !== true) || (root.child('liga-data/settings/activeTournamentId').exists() && root.child('liga-data/registrationClosedTeams').child(root.child('liga-data/settings/activeTournamentId').val() + '_' + "+teamExpr+").val() !== true))";
+  const delegateCreate="auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-players/v').val() === 2 && !data.exists() && newData.exists() && root.child('liga-delegados').child(auth.uid).child('team').isString() && newData.child('team').val() === root.child('liga-delegados').child(auth.uid).child('team').val() && ("+openFor+" || "+graceOpen+")";
+  const playerWrite="("+admin+" && (data.exists() || "+openFor+" || "+graceOpen+")) || ("+delegateCreate+")";
   const field=(condition)=>({'.validate':'('+admin+') || ('+condition+')'});
   const areaWrite={};
   ['teams','goals','windows','transfers','cards','fines','settings','tournaments','bracketOrder','reglamento','suspensionsServed','resultRoundReached','schemaVersion','disciplineResolvedCards','carriedSuspensions','carriedYellows'].forEach(k=>areaWrite[k]={'.write':admin});
-  areaWrite.matches={'$matchIndex':{'.write':admin+" && (!data.exists() || data.child('resultLocked').val() !== true || (newData.child('hscore').val() === data.child('hscore').val() && newData.child('ascore').val() === data.child('ascore').val() && newData.child('hpen').val() === data.child('hpen').val() && newData.child('apen').val() === data.child('apen').val() && newData.child('home').val() === data.child('home').val() && newData.child('away').val() === data.child('away').val() && newData.child('phase').val() === data.child('phase').val() && newData.child('resultLocked').val() === data.child('resultLocked').val()))"}};
+  areaWrite.matches={'$matchIndex':{'.write':admin+" && (!data.exists() || data.child('resultLocked').val() !== true || (newData.child('hscore').val() === data.child('hscore').val() && newData.child('ascore').val() === data.child('ascore').val() && newData.child('hpen').val() === data.child('hpen').val() && newData.child('apen').val() === data.child('apen').val() && newData.child('home').val() === data.child('home').val() && newData.child('away').val() === data.child('away').val() && newData.child('phase').val() === data.child('phase').val() && newData.child('resultLocked').val() === data.child('resultLocked').val()) || (data.child('tournamentId').exists() && data.child('tournamentId').val() !== root.child('liga-data/settings/activeTournamentId').val()))"}};
   areaWrite.registrationClosedTeams={
     '$team':{'.write':admin+" && newData.val() === true",'.validate':'newData.val() === true'}
   };
@@ -2926,7 +3025,6 @@ function buildSecurityRules(adminUid){
         'document':field('newData.isString() && newData.val().length <= 40'),
         '$other':{'.validate':admin}
       }},
-      '$other':{'.validate':false}
     },
     'reglamentos':{'.read':'auth != null','.write':admin},
     ...additions
