@@ -86,6 +86,12 @@ body.admin-mode .tf-act{display:table-cell;}
 .shrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;}
 .shnum{min-width:44px;height:44px;border-radius:50%;border:2px solid var(--primary);background:var(--surface);color:var(--text);font-weight:700;font-size:1rem;cursor:pointer;}
 .shname{flex:1;min-width:120px;font-weight:600;}
+.gkico{width:22px;height:22px;color:var(--primary);flex:none;vertical-align:middle}
+.capico{width:26px;height:26px;border-radius:50%;background:var(--primary);color:var(--primary-text);font-weight:800;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.rolechips{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.rolechip{border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;color:var(--muted);background:transparent;cursor:pointer;font-size:.95rem}
+.rolechip.on{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary)}
+.rolechip .capico{width:24px;height:24px;font-size:.85rem}
 .numgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;}
 .numbtn{height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-weight:700;cursor:pointer;}
 .numbtn.cur{border-color:var(--primary);background:var(--primary);color:var(--primary-text);}
@@ -477,6 +483,7 @@ body{animation:app-content-enter .24s ease-out;}
   </div>
 </div>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="hand-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M23 5.5V20c0 2.2-1.8 4-4 4h-7.3c-1.08 0-2.1-.43-2.85-1.19L1 14.83s1.26-1.23 1.3-1.25c.22-.19.49-.29.79-.29.22 0 .42.06.6.16.04.01 4.31 2.46 4.31 2.46V4c0-.83.67-1.5 1.5-1.5S11 3.17 11 4v7h1V1.5c0-.83.67-1.5 1.5-1.5S15 .67 15 1.5V11h1V2.5c0-.83.67-1.5 1.5-1.5S19 1.67 19 2.5V11h1V5.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5z"/></symbol></defs></svg>
 <div class="modal" id="sheet-modal">
   <div class="sheet"><div id="sheet-body"></div></div>
 </div>
@@ -638,8 +645,26 @@ function saveOfflineDraft(){
 }
 function hasOfflineDraft(){try{return !!localStorage.getItem(PENDING_STATE_KEY);}catch(e){return false;}}
 function clearOfflineDraft(){try{localStorage.removeItem(PENDING_STATE_KEY);}catch(e){}refreshPendingDraftTools();}
+function activeTab(){ return document.querySelector('.tab-btn.active')?.dataset.tab || 'tabla'; }
+// Se redibuja solo lo pesado de la pestaña visible; las demás se arman al abrirlas. Antes cada dato nuevo del servidor
+// redibujaba TODAS las pestañas (equipos con todos sus planteles, goleadores, resultados...) y la app se trababa.
 function renderAll(){
-  applyAdmin(); renderTeams(); renderMatches(); renderResultados(); renderBracket(); renderGoals(); renderCards(); renderFines(); renderWindows(); renderTransfers(); renderStandings(); renderTournamentManager(); if(detailId) renderDetail(); if(teamSheet.id) renderTeamSheet();
+  const tab = activeTab();
+  applyAdmin();
+  if(tab==='equipos') renderTeams();
+  renderMatches();
+  if(tab==='resultados') renderResultados();
+  renderBracket();
+  if(tab==='goleadores') renderGoals();
+  if(tab==='disciplina'){ renderCards(); renderFines(); }
+  renderWindows(); renderTransfers(); renderStandings(); renderTournamentManager(); if(detailId) renderDetail(); if(teamSheet.id) renderTeamSheet();
+}
+// Varios avisos seguidos del servidor (datos, jugadores, insignias, planillas) se juntan en un solo dibujado.
+let renderQueued = false;
+function scheduleRenderAll(){
+  if(renderQueued) return;
+  renderQueued = true;
+  setTimeout(()=>{ renderQueued=false; renderAll(); }, 80);
 }
 
 // ---- sync (Firebase Realtime Database) ----
@@ -1005,7 +1030,7 @@ function applyRemote(){
     persistLocal();
     lastAppliedRemoteMain=rawRemoteMain;
     lastAppliedStateMain=mainStateSnapshot(state);
-    renderAll();
+    scheduleRenderAll();
     if(mainLoaded && playersLoaded && !hasOfflineDraft()) setSyncStatus('✅ Datos del servidor cargados');
   }
   // Solo prepara automáticamente listas vacías; nunca borra jugadores existentes.
@@ -1032,7 +1057,7 @@ function startSync(){
   const cbRegl = snap=>{ reglamentoData = snap.val() || null; renderReglamento(); };
   const refRegl = fbDb2.ref('reglamentos');
   const badgeRef=fbDb2.ref('liga-insignias');
-  const onBadges=snap=>{clubBadges=snap.val()||{};renderTeams();renderBracket();renderStandings();};
+  const onBadges=snap=>{clubBadges=snap.val()||{};scheduleRenderAll();};
   badgeRef.on('value',onBadges,()=>{});syncListeners.push([badgeRef,onBadges]);
   const sheetsRef=fbDb2.ref('liga-planillas');
   const onSheets=snap=>{sheetsData=snap.val()||{};if(detailId)renderDetail();if(sheetUI.matchId&&!sheetUI.dirty&&!numPick)sheetReload();};
@@ -1306,6 +1331,7 @@ document.querySelectorAll('.tab-btn').forEach(b=>{
     document.getElementById('panel-'+b.dataset.tab).classList.add('active');
     try{ localStorage.setItem('liga-last-tab', b.dataset.tab); }catch(e){}
     if(b.dataset.tab==='partidos') fillTeamSelects();
+    if(b.dataset.tab==='equipos') renderTeams();
     if(b.dataset.tab==='resultados') renderResultados();
     if(b.dataset.tab==='eliminatorias') renderBracket();
     if(b.dataset.tab==='goleadores') renderGoals();
@@ -1373,11 +1399,14 @@ function deleteTeam(id){
   state.matches = state.matches.filter(m=>m.home!==id && m.away!==id);
   persist(); renderTeams();
 }
+const openTeamIds = new Set();
 function toggleTeamAccordion(id){
   const body = document.getElementById('team-body-'+id);
   const chev = document.getElementById('chev-'+id);
   if(!body) return;
   const open = body.style.display!=='none';
+  if(open) openTeamIds.delete(id); else openTeamIds.add(id);
+  if(!open){ const slot=document.getElementById('team-roster-'+id); if(slot && !slot.dataset.ready){ slot.innerHTML=rosterHtml(id); slot.dataset.ready='1'; } }
   body.style.display = open ? 'none' : 'block';
   if(chev) chev.textContent = open ? '▾' : '▴';
 }
@@ -1391,13 +1420,13 @@ function renderTeams(){
     return `<div class="card" style="padding:0;overflow:hidden;margin-bottom:10px">
       <div style="padding:14px 16px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px" onclick="toggleTeamAccordion('${t.id}')">
         <div><span class="team-a">${clubBadge(t.id)}${esc(t.name)}</span> ${t.group?`<span class="badge ok">Grupo ${t.group}</span>`:''}</div>
-        <span style="display:flex;align-items:center;gap:10px"><button type="button" class="link" onclick="event.stopPropagation();openTeam('${t.id}')">Ver ficha</button><span id="chev-${t.id}" style="color:var(--muted)">▾</span></span>
+        <span style="display:flex;align-items:center;gap:10px"><button type="button" class="link" onclick="event.stopPropagation();openTeam('${t.id}')">Ver ficha</button><span id="chev-${t.id}" style="color:var(--muted)">${openTeamIds.has(t.id)?'▴':'▾'}</span></span>
       </div>
-      <div id="team-body-${t.id}" style="display:none;padding:0 16px 16px;border-top:1px solid var(--border)">
+      <div id="team-body-${t.id}" style="display:${openTeamIds.has(t.id)?'block':'none'};padding:0 16px 16px;border-top:1px solid var(--border)">
         <p class="empty" style="margin-top:10px">Contacto: ${esc(t.phone||t.email)||'—'}</p>
         ${actions?`<div class="actions">${actions}</div>`:''}
         ${canUploadBadge(t.id)?`<label>Insignia del club (PNG, JPG o WebP, hasta 5 MB)<input type="file" accept="image/png,image/jpeg,image/webp" onchange="uploadClubBadge('${t.id}',this)"></label><p class="empty">Se publica directamente para todos al terminar la carga.</p>`:''}
-        ${rosterHtml(t.id)}
+        <div id="team-roster-${t.id}" ${openTeamIds.has(t.id)?'data-ready="1"':''}>${openTeamIds.has(t.id)?rosterHtml(t.id):''}</div>
       </div>
     </div>`;
   }).join('');
@@ -1408,13 +1437,26 @@ let editingPlayerId = null;
 // Devuelve el jugador (de otro equipo) que ya figura con ese documento o nombre.
 // Con el mismo documento siempre es la misma persona. Con el mismo nombre solo se
 // bloquea si no se puede comprobar lo contrario (falta algún documento).
+// Cédula: separador de miles automático (1234567 -> 1.234.567). Si trae letras (pasaporte, etc.) se deja tal cual.
+function fmtDoc(v){
+  const t=String(v==null?'':v).trim();
+  if(!t) return '';
+  const digits=t.replace(/[.\s]/g,'');
+  return /^\d+$/.test(digits) ? digits.replace(/\B(?=(\d{3})+(?!\d))/g,'.') : t;
+}
+function normDoc(v){ return String(v==null?'':v).replace(/[.\s]/g,'').toLowerCase(); }
+function formatDocInput(el){
+  if(!el) return;
+  const before=el.value, f=fmtDoc(before);
+  if(f!==before){ el.value=f; try{ el.setSelectionRange(f.length,f.length); }catch(e){} }
+}
 function findPlayerInOtherTeam(teamId, name, documentValue){
-  const nName = norm(name), nDoc = norm(documentValue);
+  const nName = norm(name), nDoc = normDoc(documentValue);
   if(!nName && !nDoc) return null;
   return state.players.find(p=>{
     if(p.id===editingPlayerId || p.team===teamId) return false;
-    if(nDoc && p.document && norm(p.document)===nDoc) return true;
-    if(nName && norm(p.name)===nName) return !(nDoc && p.document && norm(p.document)!==nDoc);
+    if(nDoc && p.document && normDoc(p.document)===nDoc) return true;
+    if(nName && norm(p.name)===nName) return !(nDoc && p.document && normDoc(p.document)!==nDoc);
     return false;
   }) || null;
 }
@@ -1440,7 +1482,7 @@ function checkPlayerConflict(teamId){
 function rosterHtml(teamId){
   const players = sortedPlayers().filter(p=>p.team===teamId);
   const list = players.length ? `<div class="table-wrap"><table><thead><tr><th>Nombre y apellido</th>${canSeeDocs()?'<th>N.º de cédula</th>':''}<th></th></tr></thead><tbody>
-    ${players.map(p=>`<tr><td class="team-a">${esc(p.name)}</td>${canSeeDocs()?`<td>${esc(p.document)||'—'}</td>`:''}
+    ${players.map(p=>`<tr><td class="team-a">${esc(p.name)}</td>${canSeeDocs()?`<td>${esc(fmtDoc(p.document))||'—'}</td>`:''}
       <td class="actions">${isAdmin?`<button class="link" onclick="editPlayerInline('${p.id}')">Editar</button>`:''}${isAdmin?`<button class="link danger" onclick="deletePlayer('${p.id}')">Borrar</button>`:''}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="empty">Sin jugadores cargados.</p>';
   const form = canEditTeam(teamId) ? `
@@ -1449,7 +1491,7 @@ function rosterHtml(teamId){
       <div class="grid">
         <div><label>Apellidos</label><input id="rp-surname-${teamId}" oninput="checkPlayerConflict('${teamId}')"></div>
         <div><label>Nombres</label><input id="rp-name-${teamId}" oninput="checkPlayerConflict('${teamId}')"></div>
-        <div><label>N.º de cédula</label><input id="rp-document-${teamId}" oninput="checkPlayerConflict('${teamId}')"></div>
+        <div><label>N.º de cédula</label><input id="rp-document-${teamId}" inputmode="numeric" autocomplete="off" oninput="formatDocInput(this);checkPlayerConflict('${teamId}')"></div>
       </div>
       <p class="empty" id="rp-dup-${teamId}" style="display:none"></p>
       <div class="row">
@@ -1476,7 +1518,7 @@ async function savePlayerFor(teamId){
   const name=surname+', '+given;
   if(!name||checkPlayerConflict(teamId))return;
   const id=editingPlayerId||fbPlayersRef.child('byId').push().key;
-  const data={id,name,team:teamId,document:document.getElementById('rp-document-'+teamId).value.trim()};
+  const data={id,name,team:teamId,document:fmtDoc(document.getElementById('rp-document-'+teamId).value)};
   const button=document.getElementById('rp-save-'+teamId);button.disabled=true;
   try{
     // Una sola ficha por escritura: no se reemplaza el plantel de otros clubes.
@@ -1514,7 +1556,7 @@ function editPlayerInline(id){
   const parts=playerNameParts(p.name);
   document.getElementById('rp-name-'+p.team).value = parts.given;
   document.getElementById('rp-surname-'+p.team).value = parts.surname;
-  document.getElementById('rp-document-'+p.team).value = p.document||'';
+  document.getElementById('rp-document-'+p.team).value = fmtDoc(p.document);
   document.getElementById('rp-title-'+p.team).textContent = 'Editar jugador';
   document.getElementById('rp-cancel-'+p.team).style.display = 'inline-block';
   checkPlayerConflict(p.team);
@@ -1629,7 +1671,7 @@ function exportArchivedTournament(id){
   const add=(rows,sheet)=>XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length?rows:[{}]), sheet);
   add([{Torneo:t.name||'Torneo', Campeon:archivedTeamName(t,t.champion), Finalizado:t.finishedAt||''}],'Resumen');
   add([...teams].sort(alphaName).map(x=>({Equipo:x.name, Grupo:x.group||'', Telefono:x.phone||'', Email:x.email||''})),'Equipos');
-  add([...(t.players||[])].sort(alphaName).map(p=>{ const r={Jugador:p.name, Equipo:archivedTeamName(t,p.team)}; if(isAdmin) r['N.º de cédula']=p.document||''; return r; }),'Jugadores');
+  add([...(t.players||[])].sort(alphaName).map(p=>{ const r={Jugador:p.name, Equipo:archivedTeamName(t,p.team)}; if(isAdmin) r['N.º de cédula']=fmtDoc(p.document); return r; }),'Jugadores');
   add(matches.map(m=>({Jornada:m.roundNumber||'', Fecha:m.date||'', Comienzo:m.time||'', Finalizacion:m.endTime||'', W_O:m.wo?'Sí':'No', Fase:archivedPhaseLabel(m), Local:archivedTeamName(t,m.home), Visitante:archivedTeamName(t,m.away), GolesLocal:m.hscore, GolesVisitante:m.ascore, PenalesLocal:m.hpen, PenalesVisitante:m.apen, Protestado:m.protest?'Sí':'No'})),'Partidos');
   add(archivedScorers(t).map(r=>({Jugador:r.name, Equipo:r.team, Goles:r.tot})),'Goleadores');
   add((t.cards||[]).map(c=>{ const p=archivedPlayer(t,c.player); return {Jugador:p?p.name:'Jugador eliminado', Equipo:p?archivedTeamName(t,p.team):'—', Tipo:c.type}; }),'Tarjetas');
@@ -1673,8 +1715,8 @@ function finishTournament(){
   };
   // Lo que NO se reinicia: las fechas de suspensión que a cada jugador le faltan cumplir y las multas sin pagar.
   const carriedSusp={}, carriedYel={};
-  new Set([...state.cards.map(c=>c.player),...Object.keys(state.carriedSuspensions||{}),...Object.keys(state.carriedYellows||{})]).forEach(pid=>{
-    const mine=state.cards.filter(c=>c.player===pid), red=mine.filter(c=>c.type==='Roja').length, yel=mine.length-red;
+  new Set([...activeCards().map(c=>c.player),...Object.keys(state.carriedSuspensions||{}),...Object.keys(state.carriedYellows||{})]).forEach(pid=>{
+    const mine=activeCards().filter(c=>c.player===pid), red=mine.filter(c=>c.type==='Roja').length, yel=mine.length-red;
     const pending=suspensionInfo(pid,yel,red).pending;
     if(pending>0) carriedSusp[pid]=pending;
     // Las amarillas ya no generan suspensión: no se arrastran.
@@ -2127,7 +2169,7 @@ function teamSheetRoster(t){
   if(!players.length) return '<p class="empty">Todavía no hay jugadores inscriptos.</p>';
   const goals={},yel={},red={};
   state.goals.forEach(g=>{goals[g.player]=(goals[g.player]||0)+(Number(g.goals)||0);});
-  state.cards.forEach(c=>{ if(c.type==='Roja') red[c.player]=(red[c.player]||0)+1; else yel[c.player]=(yel[c.player]||0)+1; });
+  activeCards().forEach(c=>{ if(c.type==='Roja') red[c.player]=(red[c.player]||0)+1; else yel[c.player]=(yel[c.player]||0)+1; });
   return `<p class="empty" style="margin:8px 0 0">${players.length} jugador${players.length===1?'':'es'}</p>`+players.map((p,i)=>`<div class="roster-row">
     <div class="roster-n">${i+1}</div><div class="roster-name">${esc(p.name)}</div>
     <div class="roster-stats">${goals[p.id]?`<span title="Goles">⚽ ${goals[p.id]}</span>`:''}${yel[p.id]?`<span title="Amarillas">🟨 ${yel[p.id]}</span>`:''}${red[p.id]?`<span title="Rojas">🟥 ${red[p.id]}</span>`:''}</div>
@@ -2176,8 +2218,11 @@ let sheetUI = {matchId:null, teamId:null, rows:[], dirty:false};
 let numPick = null;
 function sheetRemote(matchId,teamId){ return sheetsData?.[matchId]?.[teamId] || null; }
 function sheetRowsFrom(node){
-  return Object.entries(node?.players||{}).map(([pid,v])=>({pid, n:Number(v.n)||0})).sort((a,b)=>a.n-b.n);
+  return Object.entries(node?.players||{}).map(([pid,v])=>({pid, n:Number(v.n)||0, gk:v.gk===true, cap:v.cap===true})).sort((a,b)=>a.n-b.n);
 }
+const GK_ICON = '<svg class="gkico" title="Arquero" role="img" aria-label="Arquero"><use href="#hand-ico"/></svg>';
+const CAP_ICON = '<span class="capico" title="Capitán" aria-label="Capitán">C</span>';
+function sheetRoleIcons(r){ return (r.gk?GK_ICON:'')+(r.cap?CAP_ICON:''); }
 function sheetTeamsFor(m){
   return [m.home,m.away].filter(t=>t && state.teams.some(x=>x.id===t) && (isAdmin || trustedDelegateTeam===t));
 }
@@ -2185,7 +2230,7 @@ function sheetSectionHtml(m){
   const lineups = [m.home,m.away].filter(Boolean).map(t=>{
     const rows = sheetRowsFrom(sheetRemote(m.id,t));
     if(!rows.length) return '';
-    return `<p class="fase-h">Planilla · ${esc(teamName(t))}</p>`+rows.map(r=>`<div><b>${r.n}</b> · ${esc(playerName(r.pid))}</div>`).join('');
+    return `<p class="fase-h">Planilla · ${esc(teamName(t))}</p>`+rows.map(r=>`<div style="display:flex;align-items:center;gap:7px;padding:2px 0"><b>${r.n}</b> · ${esc(playerName(r.pid))} ${sheetRoleIcons(r)}</div>`).join('');
   }).join('');
   const mine = sheetTeamsFor(m);
   const btn = mine.length ? `<button class="btn small" style="margin-top:12px" onclick="openSheet('${esc(m.id)}','${esc(mine[0])}')">📋 Planilla del partido</button>` : '';
@@ -2220,7 +2265,7 @@ function renderSheet(){
   const rowsHtml = sheetUI.rows.length ? sheetUI.rows.map((r,i)=>`
     <div class="shrow">
       <button class="shnum" onclick="sheetPickNumber(${i})" title="Cambiar número">${r.n}</button>
-      <div class="shname">${esc(playerName(r.pid))}</div>
+      <div class="shname">${esc(playerName(r.pid))} ${sheetRoleIcons(r)}</div>
       <button class="link danger" onclick="sheetRemove(${i})">Quitar</button>
     </div>`).join('') : '<p class="empty">Todavía no hay jugadores en la planilla.</p>';
   body.innerHTML = `
@@ -2242,27 +2287,46 @@ function sheetAddSelected(sel){
   sheetPickNumber(null,pid);
 }
 function sheetPickNumber(idx,pid){
-  numPick = idx==null ? {mode:'add', pid} : {mode:'edit', idx};
   const row = idx==null ? null : sheetUI.rows[idx];
-  const name = playerName(idx==null ? pid : row.pid);
-  const cur = row ? row.n : 0;
-  const taken = new Set(sheetUI.rows.map(r=>r.n));
-  let h = '';
-  for(let n=1;n<=99;n++) h += `<button class="numbtn${n===cur?' cur':''}" ${(taken.has(n)&&n!==cur)?'disabled':''} onclick="sheetSetNumber(${n})">${n}</button>`;
-  document.getElementById('number-body').innerHTML = `<p class="fase-h" style="margin-top:0">Número de camiseta</p><p class="empty" style="margin:0 0 10px"><b>${esc(name)}</b> — tocá el número que le toca</p><div class="numgrid">${h}</div><div class="row" style="margin-top:12px"><button class="btn ghost" onclick="numPick=null;closeModal('number-modal')">Cancelar</button></div>`;
+  numPick = idx==null ? {mode:'add', pid, n:0, gk:false, cap:false} : {mode:'edit', idx, pid:row.pid, n:row.n, gk:row.gk, cap:row.cap};
+  renderNumberPicker();
   openModal('number-modal');
 }
-function sheetSetNumber(n){
+function renderNumberPicker(){
   if(!numPick) return;
-  if(numPick.mode==='add'){
+  const cur = numPick.n;
+  const ownIdx = numPick.mode==='edit' ? numPick.idx : -1;
+  const taken = new Set(sheetUI.rows.filter((r,i)=>i!==ownIdx).map(r=>r.n));
+  const other = key=>sheetUI.rows.find((r,i)=>i!==ownIdx && r[key]);
+  const note = key=>{ const o=other(key); return (numPick[key] && o) ? `Ya hay ${key==='gk'?'un arquero':'un capitán'} (${esc(playerName(o.pid))}): si lo elegís a él, pasa a ser él.` : ''; };
+  const notes = [note('cap'),note('gk')].filter(Boolean).join('<br>');
+  let h = '';
+  for(let n=1;n<=99;n++) h += `<button class="numbtn${n===cur?' cur':''}" ${taken.has(n)?'disabled':''} onclick="sheetNumSelect(${n})">${n}</button>`;
+  document.getElementById('number-body').innerHTML = `<p class="fase-h" style="margin-top:0">Número de camiseta</p>
+    <p class="empty" style="margin:0 0 10px"><b>${esc(playerName(numPick.pid))}</b> — elegí número y función</p>
+    <div class="rolechips">
+      <button class="rolechip${numPick.gk?' on':''}" onclick="sheetNumRole('gk')"><svg class="gkico" style="color:currentColor"><use href="#hand-ico"/></svg>Arquero</button>
+      <button class="rolechip${numPick.cap?' on':''}" onclick="sheetNumRole('cap')"><span class="capico" style="background:transparent;color:currentColor;border:2px solid currentColor">C</span>Capitán</button>
+    </div>
+    <p class="empty" style="margin:0 0 8px;min-height:1.2em">${notes}</p>
+    <div class="numgrid">${h}</div>
+    <div class="row" style="margin-top:12px;position:sticky;bottom:0;background:var(--surface);padding:10px 0 2px;border-top:1px solid var(--border)"><button class="btn ghost" onclick="numPick=null;closeModal('number-modal')">Cancelar</button><button class="btn" ${cur?'':'disabled'} onclick="sheetNumAccept()">Aceptar${cur?' · N.º '+cur:''}</button></div>`;
+}
+function sheetNumSelect(n){ if(!numPick) return; numPick.n=n; renderNumberPicker(); }
+function sheetNumRole(key){ if(!numPick) return; numPick[key]=!numPick[key]; renderNumberPicker(); }
+function sheetNumAccept(){
+  if(!numPick || !numPick.n) return;
+  const np = numPick;
+  if(np.mode==='add'){
     if(sheetUI.rows.length>=SHEET_MAX){ alert('La planilla admite hasta '+SHEET_MAX+' jugadores.'); numPick=null; closeModal('number-modal'); return; }
-    if(sheetUI.rows.some(r=>r.pid===numPick.pid||r.n===n)) return;
-    sheetUI.rows.push({pid:numPick.pid, n});
-  } else {
-    const r = sheetUI.rows[numPick.idx];
-    if(!r || sheetUI.rows.some((x,i)=>i!==numPick.idx&&x.n===n)) return;
-    r.n = n;
+    if(sheetUI.rows.some(r=>r.pid===np.pid||r.n===np.n)) return;
+    sheetUI.rows.push({pid:np.pid, n:np.n, gk:false, cap:false});
   }
+  const r = np.mode==='add' ? sheetUI.rows[sheetUI.rows.length-1] : sheetUI.rows[np.idx];
+  if(!r || sheetUI.rows.some(x=>x!==r&&x.n===np.n)) return;
+  r.n = np.n;
+  // Un solo arquero y un solo capitán por planilla.
+  ['gk','cap'].forEach(k=>{ if(np[k]){ sheetUI.rows.forEach(x=>{x[k]=false;}); r[k]=true; } else r[k]=false; });
   sheetUI.rows.sort((a,b)=>a.n-b.n); sheetUI.dirty = true; numPick = null;
   closeModal('number-modal'); renderSheet();
 }
@@ -2275,7 +2339,7 @@ async function saveSheet(){
   if(!fbDb2){ alert('No hay conexión con la base de datos.'); return; }
   if(sheetUI.rows.length>SHEET_MAX){ alert('La planilla admite hasta '+SHEET_MAX+' jugadores.'); return; }
   const players = {};
-  sheetUI.rows.forEach(r=>{ players[r.pid]={n:r.n}; });
+  sheetUI.rows.forEach(r=>{ const o={n:r.n}; if(r.gk) o.gk=true; if(r.cap) o.cap=true; players[r.pid]=o; });
   const data = {updatedAt:firebase.database.ServerValue.TIMESTAMP};
   if(Object.keys(players).length) data.players = players;
   try{
@@ -2659,43 +2723,74 @@ function setPendingSuspension(pid, total){
   state.suspensionsServed[pid] = val - total;
   persist(); renderCards();
 }
+// Tarjetas ya cobradas ("Cobrar y quitar"): siguen en el detalle del partido pero dejan de sumar en los acumulados y en el Excel.
+function paidCardIds(){
+  const set = new Set();
+  Object.values(state.disciplineResolvedCards||{}).forEach(a=>{ if(Array.isArray(a)) a.forEach(id=>set.add(id)); });
+  return set;
+}
+function activeCards(){ const paid=paidCardIds(); return state.cards.filter(c=>!paid.has(c.id)); }
+function hasUnpaidFine(pid){
+  return state.fines.some(f=>f.player===pid && f.status!=='Pagada');
+}
+function fmtMoney(n){ return '$'+Math.round(n).toLocaleString('es-AR'); }
+function unpaidDebt(pid){ return state.fines.filter(f=>f.player===pid && f.status!=='Pagada').reduce((a,f)=>a+(Number(f.amount)||0),0); }
+let cardSel = new Set();
 function renderCards(){
   fillDisciplinaSelects();
   const totals = {};
-  state.cards.forEach(c=>{
+  activeCards().forEach(c=>{
     if(!totals[c.player]) totals[c.player] = {amarillas:0, rojas:0};
     if(c.type==='Roja') totals[c.player].rojas++; else totals[c.player].amarillas++;
   });
   [...Object.keys(state.carriedSuspensions||{}),...Object.keys(state.carriedYellows||{})].forEach(pid=>{ if(!totals[pid]) totals[pid]={amarillas:0, rojas:0}; });
-  const rows = Object.entries(totals).map(([pid,t])=>({pid, name:playerName(pid), team:teamName(playerTeam(pid)), ...t, amarillasTot:t.amarillas+(parseInt(state.carriedYellows?.[pid])||0), ...suspensionInfo(pid,t.amarillas,t.rojas)})).filter(r=>!disciplineResolved(r.pid,r.pending));
+  const rows = Object.entries(totals).map(([pid,t])=>({pid, name:playerName(pid), team:teamName(playerTeam(pid)), ...t, amarillasTot:t.amarillas+(parseInt(state.carriedYellows?.[pid])||0), debt:unpaidDebt(pid), ...suspensionInfo(pid,t.amarillas,t.rojas)}))
+    .sort((a,b)=>String(a.team).localeCompare(String(b.team),'es')||String(a.name).localeCompare(String(b.name),'es'));
+  cardSel = new Set([...cardSel].filter(pid=>rows.some(r=>r.pid===pid&&r.pending===0)));
   const el = document.getElementById('cards-list');
-  el.innerHTML = rows.length? `<p class="empty"></p><div class="table-wrap"><table><thead><tr><th>Jugador</th><th>Equipo</th><th class="num">🟨</th><th class="num">🟥</th><th>Estado</th><th class="num">Fechas pend.</th><th></th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td class="team-a">${esc(r.name)}</td><td>${esc(r.team)}</td><td class="num">${r.amarillasTot||'—'}</td><td class="num">${r.rojas||'—'}</td>
-      <td><span class="badge ${r.pending>0?'pending':'ok'}">${r.pending>0?'Suspendido':'Habilitado'}</span></td>
+  el.innerHTML = rows.length? `
+    ${isAdmin?`<div class="row" style="margin-bottom:8px"><button class="btn small" id="cards-bulk" onclick="collectAndClear([...cardSel])" ${cardSel.size?'':'disabled'}>Cobrar y quitar seleccionados (${cardSel.size})</button></div>`:''}
+    <div class="table-wrap"><table><thead><tr>${isAdmin?'<th><input type="checkbox" aria-label="Seleccionar todos" onchange="cardSelAll(this.checked)"></th>':''}<th>Jugador</th><th class="num">🟨</th><th class="num">🟥</th><th class="num">Fechas</th><th class="num">Debe</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr>${isAdmin?`<td><input type="checkbox" ${r.pending>0?'disabled':''} ${cardSel.has(r.pid)?'checked':''} onchange="cardSelToggle('${r.pid}',this.checked)"></td>`:''}<td><span class="team-a">${esc(r.name)}</span><br><span class="empty" style="font-size:.78rem">${esc(r.team)}</span> <span class="badge ${r.pending>0?'pending':'ok'}">${r.pending>0?'Suspendido':'Habilitado'}</span>${isAdmin?`<br>${r.pending>0?`<button class="link" onclick="serveSuspension('${r.pid}')">-1 fecha</button>`:`<button class="link danger" onclick="collectAndClear(['${r.pid}'])">${r.debt?'Cobrar y quitar':'Quitar'}</button>`}`:''}</td><td class="num">${r.amarillasTot||'—'}</td><td class="num">${r.rojas||'—'}</td>
       <td class="num">${isAdmin?`<input type="number" min="0" id="pend-${r.pid}" value="${r.pending}" style="width:54px;margin-bottom:0" onchange="setPendingSuspension('${r.pid}',${r.total})">`:(r.pending||'—')}</td>
-      <td class="actions admin-only">${isAdmin?(r.pending>0?`<button class="link" onclick="serveSuspension('${r.pid}')">-1 fecha</button>`:hasUnpaidFine(r.pid)?'<span class="empty">Multa pendiente</span>':`<button class="link danger" onclick="resolveDiscipline('${r.pid}')">Quitar de la lista</button>`):''}</td>
+      <td class="num">${r.debt?fmtMoney(r.debt):'—'}</td>
     </tr>`).join('')}
   </tbody></table></div>` : '<p class="empty">Sin tarjetas pendientes.</p>';
 }
-function hasUnpaidFine(pid){
-  return state.fines.some(f=>f.player===pid && f.status!=='Pagada');
-}
-function disciplineResolved(pid,pending){
-  const recorded = state.disciplineResolvedCards?.[pid];
-  return Array.isArray(recorded) && pending===0 && !hasUnpaidFine(pid) && state.cards.filter(c=>c.player===pid).every(c=>recorded.includes(c.id));
-}
-async function resolveDiscipline(pid){
-  if(!isAdmin) return;
-  const cards = state.cards.filter(c=>c.player===pid);
-  if(!cards.length && !state.carriedSuspensions?.[pid] && !state.carriedYellows?.[pid]) return;
-  const red = cards.filter(c=>c.type==='Roja').length;
-  if(suspensionInfo(pid,cards.length-red,red).pending>0) return alert('El jugador todavía tiene fechas pendientes.');
-  if(hasUnpaidFine(pid)) return alert('Primero marcá sus multas como pagadas.');
-  if(!confirm('¿Quitar a '+playerName(pid)+' de esta lista? Se conservarán su ficha, las tarjetas de los partidos y las multas pagadas.')) return;
-  state.disciplineResolvedCards = state.disciplineResolvedCards || {};
-  state.disciplineResolvedCards[pid] = cards.map(c=>c.id);
-  await persist();
+function cardSelToggle(pid,on){ if(on) cardSel.add(pid); else cardSel.delete(pid); const b=document.getElementById('cards-bulk'); if(b){ b.disabled=!cardSel.size; b.textContent='Cobrar y quitar seleccionados ('+cardSel.size+')'; } }
+function cardSelAll(on){
+  cardSel = new Set();
+  if(on){ const t={}; activeCards().forEach(c=>{t[c.player]=1;}); Object.keys(t).forEach(pid=>{ const cs=activeCards().filter(c=>c.player===pid); const red=cs.filter(c=>c.type==='Roja').length; if(suspensionInfo(pid,cs.length-red,red).pending===0) cardSel.add(pid); }); }
   renderCards();
+}
+// Cobrar las multas pendientes del jugador y dejarlo limpio: sus tarjetas dejan de sumar (siguen en el detalle de cada partido).
+async function collectAndClear(pids){
+  if(!isAdmin||!pids||!pids.length) return;
+  const ok=[], blocked=[];
+  pids.forEach(pid=>{
+    const cs=activeCards().filter(c=>c.player===pid), red=cs.filter(c=>c.type==='Roja').length;
+    if(suspensionInfo(pid,cs.length-red,red).pending>0) blocked.push(pid); else ok.push(pid);
+  });
+  if(!ok.length){ alert('Esos jugadores todavía tienen fechas de suspensión pendientes.'); return; }
+  const total = ok.reduce((a,pid)=>a+unpaidDebt(pid),0);
+  const names = ok.slice(0,6).map(pid=>playerName(pid)+(unpaidDebt(pid)?' ('+fmtMoney(unpaidDebt(pid))+')':'')).join('\n')+(ok.length>6?'\n… y '+(ok.length-6)+' más':'');
+  const msg = (ok.length===1?'¿Cobrar y quitar a ':'¿Cobrar y quitar a estos '+ok.length+' jugadores?\n\n')+(ok.length===1?playerName(ok[0])+(total?' ('+fmtMoney(total)+')':'')+'?':names)
+    +'\n\nTotal a cobrar: '+fmtMoney(total)+'\nSe marcan sus multas como pagadas y sus tarjetas dejan de sumar. Siguen en el detalle de cada partido.'
+    +(blocked.length?'\n\n'+blocked.length+' jugador(es) con suspensión pendiente no se incluyen.':'');
+  if(!confirm(msg)) return;
+  state.disciplineResolvedCards = state.disciplineResolvedCards || {};
+  ok.forEach(pid=>{
+    state.fines.forEach(f=>{ if(f.player===pid && f.status!=='Pagada'){ f.status='Pagada'; f.paidAt=Date.now(); } });
+    const prev = Array.isArray(state.disciplineResolvedCards[pid]) ? state.disciplineResolvedCards[pid] : [];
+    state.disciplineResolvedCards[pid] = [...new Set([...prev, ...state.cards.filter(c=>c.player===pid).map(c=>c.id)])];
+    // Queda limpio para el partido siguiente: sin suspensiones cumplidas, ni arrastres del torneo anterior.
+    delete state.suspensionsServed[pid];
+    if(state.carriedSuspensions) delete state.carriedSuspensions[pid];
+    if(state.carriedYellows) delete state.carriedYellows[pid];
+    cardSel.delete(pid);
+  });
+  await persist();
+  renderAll();
 }
 function addFine(){
   if(!isAdmin) return;
@@ -2941,7 +3036,7 @@ function loadCardAmounts(){
 // Hoja única de tarjetas: jugador, club, tipo y monto (amarilla 5000, roja directa 20000, roja por doble amarilla 10000; editables).
 function cardRows(opts){
   const yel=cardAmount('export-amt-yellow',5000), red=cardAmount('export-amt-red',20000), dbl=cardAmount('export-amt-double',10000);
-  return state.cards.filter(c=>c.type==='Roja'?opts.has('rojas'):opts.has('amarillas')).map(c=>{
+  return activeCards().filter(c=>c.type==='Roja'?opts.has('rojas'):opts.has('amarillas')).map(c=>{
     const isRed=c.type==='Roja';
     return {Jugador:playerName(c.player), Club:teamName(playerTeam(c.player)), Tarjeta:isRed?(c.doble?'Roja por doble amarilla':'Roja directa'):'Amarilla', Monto:isRed?(c.doble?dbl:red):yel};
   }).sort((a,b)=>String(a.Club).localeCompare(String(b.Club),'es')||String(a.Jugador).localeCompare(String(b.Jugador),'es'));
@@ -2951,7 +3046,7 @@ function buildWorkbook(opts){
   const wb = XLSX.utils.book_new();
   const add=(rows,sheet)=>XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length?rows:[{}]), sheet);
   if(opts.has('equipos')) add(sortedTeams().map(t=>({Equipo:t.name, Telefono:t.phone, Email:t.email})),'Equipos');
-  if(opts.has('jugadores')) add(sortedPlayers().map(p=>{ const r={Jugador:p.name, Equipo:teamName(p.team)}; if(isAdmin) r['N.º de cédula']=p.document; return r; }),'Jugadores');
+  if(opts.has('jugadores')) add(sortedPlayers().map(p=>{ const r={Jugador:p.name, Equipo:teamName(p.team)}; if(isAdmin) r['N.º de cédula']=fmtDoc(p.document); return r; }),'Jugadores');
   if(opts.has('partidos')) add(state.matches.map(m=>({Jornada:matchRound(m), Fecha:m.date, Comienzo:m.time, Finalizacion:m.endTime||'', W_O:m.wo?'Sí':'No', Fase:matchPhaseLabel(m), Local:teamName(m.home), Visitante:teamName(m.away), GolesLocal:m.hscore, GolesVisitante:m.ascore, PenalesLocal:m.hpen, PenalesVisitante:m.apen, Protestado:m.protest?'Sí':'No'})),'Partidos');
   if(opts.has('goleadores')){
     const totals = {};
@@ -2990,7 +3085,26 @@ function setAppTheme(theme){
 try{setAppTheme(localStorage.getItem('liga-theme')||'original');}catch(e){setAppTheme('original');}
 
 function validBadge(src){return typeof src==='string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src) && src.length<180000;}
-function clubBadge(id){const src=clubBadges[id]?.image || state.teams.find(t=>t.id===id)?.badge;return validBadge(src)?`<img class="club-badge" alt="" src="${src}">`:'<span class="club-badge" aria-hidden="true">🛡️</span>';}
+// Cada insignia se valida y se convierte UNA sola vez a un enlace corto (blob:). Antes se repetía la imagen completa
+// (hasta 180 KB) cada vez que aparecía el club, lo que volvía muy lenta la app.
+const badgeSrcCache = new Map();
+function badgeSrc(src){
+  if(typeof src!=='string' || !src) return null;
+  if(badgeSrcCache.has(src)) return badgeSrcCache.get(src);
+  let out = null;
+  if(validBadge(src)){
+    out = src;
+    try{
+      const mime = src.slice(5, src.indexOf(';')), bin = atob(src.slice(src.indexOf(',')+1)), arr = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+      out = URL.createObjectURL(new Blob([arr],{type:mime}));
+    }catch(e){ out = src; }
+  }
+  if(badgeSrcCache.size>200){ badgeSrcCache.forEach(v=>{ if(typeof v==='string' && v.startsWith('blob:')) try{URL.revokeObjectURL(v);}catch(e){} }); badgeSrcCache.clear(); }
+  badgeSrcCache.set(src,out);
+  return out;
+}
+function clubBadge(id){const src=badgeSrc(clubBadges[id]?.image || state.teams.find(t=>t.id===id)?.badge);return src?`<img class="club-badge" alt="" src="${src}">`:'<span class="club-badge" aria-hidden="true">🛡️</span>';}
 async function compressBadge(file){
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)throw new Error('Elegí PNG, JPG o WebP de hasta 5 MB.');
   const url=URL.createObjectURL(file);
@@ -3156,7 +3270,7 @@ function buildSecurityRules(adminUid){
   const openFor="((!root.child('liga-data/settings/activeTournamentId').exists() && root.child('liga-data/registrationClosedTeams').child("+teamExpr+").val() !== true) || (root.child('liga-data/settings/activeTournamentId').exists() && root.child('liga-data/registrationClosedTeams').child(root.child('liga-data/settings/activeTournamentId').val() + '_' + "+teamExpr+").val() !== true))";
   const delegateCreate="auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-players/v').val() === 2 && !data.exists() && newData.exists() && root.child('liga-delegados').child(auth.uid).child('team').isString() && newData.child('team').val() === root.child('liga-delegados').child(auth.uid).child('team').val() && ("+openFor+" || "+graceOpen+")";
   const playerWrite="("+admin+" && (data.exists() || "+openFor+" || "+graceOpen+")) || ("+delegateCreate+")";
-  // Planillas de partido: cada delegado escribe solo la de su club, con hasta 18 jugadores (solo número de camiseta).
+  // Planillas de partido: cada delegado escribe solo la de su club, (solo número de camiseta; el tope de 18 lo controla la app, las reglas de Firebase no pueden contar).
   const delegateOfTeam="(auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-delegados').child(auth.uid).child('team').val() === $team)";
   const planillas={
     '.read':'auth != null',
@@ -3164,10 +3278,11 @@ function buildSecurityRules(adminUid){
       '.write':"("+admin+") || "+delegateOfTeam,
       'updatedAt':{'.validate':'newData.isNumber() && newData.val() === now'},
       'players':{
-        '.validate':'newData.numChildren() <= 18',
         '$pid':{
           '.validate':"newData.hasChild('n') && (("+admin+") || root.child('liga-players/byId').child($pid).child('team').val() === $team)",
           'n':{'.validate':'newData.isNumber() && newData.val() >= 0 && newData.val() <= 99'},
+          'gk':{'.validate':'newData.val() === true'},
+          'cap':{'.validate':'newData.val() === true'},
           '$other':{'.validate':false}
         }
       },
