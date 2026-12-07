@@ -86,10 +86,6 @@ body.admin-mode .tf-act{display:table-cell;}
 .shrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;}
 .shnum{min-width:44px;height:44px;border-radius:50%;border:2px solid var(--primary);background:var(--surface);color:var(--text);font-weight:700;font-size:1rem;cursor:pointer;}
 .shname{flex:1;min-width:120px;font-weight:600;}
-.shctl{display:flex;gap:6px;flex-wrap:wrap;}
-.shstep{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--border);border-radius:8px;padding:2px 4px;font-size:.85rem;}
-.shstep button{width:28px;height:28px;border:none;border-radius:6px;background:var(--bg);color:var(--text);font-size:1rem;cursor:pointer;}
-.shstep b{min-width:16px;text-align:center;}
 .numgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;}
 .numbtn{height:44px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-weight:700;cursor:pointer;}
 .numbtn.cur{border-color:var(--primary);background:var(--primary);color:var(--primary-text);}
@@ -2171,20 +2167,20 @@ function renderDetail(){
     <button class="btn small admin-only" style="margin-top:12px" onclick="editMatchFromDetail()">Editar partido</button>`;
 }
 
-// ---- planilla de partido: cada club anota hasta 18 jugadores con su número; el administrador la aplica a goles y tarjetas ----
-// Se guarda aparte (liga-planillas/<partido>/<club>) para que los delegados no escriban en los datos oficiales.
+// ---- planilla de partido: cada club anota hasta 18 jugadores con su número de camiseta ----
+// Es solo una planilla: no modifica goles, tarjetas ni resultados (esos los carga el administrador como siempre).
+// Se guarda aparte (liga-planillas/<partido>/<club>); el delegado solo escribe la de su club.
 const SHEET_MAX = 18;
 let sheetsData = {};
 let sheetUI = {matchId:null, teamId:null, rows:[], dirty:false};
 let numPick = null;
 function sheetRemote(matchId,teamId){ return sheetsData?.[matchId]?.[teamId] || null; }
 function sheetRowsFrom(node){
-  return Object.entries(node?.players||{}).map(([pid,v])=>({pid, n:Number(v.n)||0, g:Number(v.g)||0, y:Number(v.y)||0, r:Number(v.r)||0, d:Number(v.d)||0})).sort((a,b)=>a.n-b.n);
+  return Object.entries(node?.players||{}).map(([pid,v])=>({pid, n:Number(v.n)||0})).sort((a,b)=>a.n-b.n);
 }
 function sheetTeamsFor(m){
   return [m.home,m.away].filter(t=>t && state.teams.some(x=>x.id===t) && (isAdmin || trustedDelegateTeam===t));
 }
-function sheetLocked(){ return !isAdmin && !!sheetRemote(sheetUI.matchId,sheetUI.teamId)?.applied; }
 function sheetSectionHtml(m){
   const lineups = [m.home,m.away].filter(Boolean).map(t=>{
     const rows = sheetRowsFrom(sheetRemote(m.id,t));
@@ -2216,45 +2212,36 @@ function closeSheet(){
 function renderSheet(){
   const body = document.getElementById('sheet-body'); if(!body || !sheetUI.matchId) return;
   const m = state.matches.find(x=>x.id===sheetUI.matchId); if(!m){ closeSheet(); return; }
-  const t = sheetUI.teamId, teams = sheetTeamsFor(m), node = sheetRemote(m.id,t), locked = sheetLocked(), applied = !!node?.applied;
+  const t = sheetUI.teamId, teams = sheetTeamsFor(m);
   const used = new Set(sheetUI.rows.map(r=>r.pid));
   const avail = sortedPlayers().filter(p=>p.team===t && !used.has(p.id));
   const full = sheetUI.rows.length>=SHEET_MAX;
-  const step = (i,key,icon,title)=>`<span class="shstep" title="${title}">${icon}<button ${locked?'disabled':''} onclick="sheetAdj(${i},'${key}',-1)">−</button><b>${sheetUI.rows[i][key]}</b><button ${locked?'disabled':''} onclick="sheetAdj(${i},'${key}',1)">+</button></span>`;
   const tabs = teams.length>1 ? `<div class="row" style="margin-bottom:10px">${teams.map(x=>`<button class="btn small ${x===t?'':'ghost'}" onclick="openSheet('${esc(m.id)}','${esc(x)}')">${esc(teamName(x))}</button>`).join('')}</div>` : '';
   const rowsHtml = sheetUI.rows.length ? sheetUI.rows.map((r,i)=>`
     <div class="shrow">
-      <button class="shnum" ${locked?'disabled':''} onclick="sheetPickNumber(${i})" title="Cambiar número">${r.n}</button>
+      <button class="shnum" onclick="sheetPickNumber(${i})" title="Cambiar número">${r.n}</button>
       <div class="shname">${esc(playerName(r.pid))}</div>
-      <div class="shctl">${step(i,'g','⚽','Goles')}${step(i,'y','🟨','Amarillas')}${step(i,'r','🟥','Roja directa')}${step(i,'d','🟥²','Roja por doble amarilla')}</div>
-      ${locked?'':`<button class="link danger" onclick="sheetRemove(${i})">Quitar</button>`}
+      <button class="link danger" onclick="sheetRemove(${i})">Quitar</button>
     </div>`).join('') : '<p class="empty">Todavía no hay jugadores en la planilla.</p>';
   body.innerHTML = `
     <p class="empty" style="margin:0">${esc(matchPhaseLabel(m))}${m.date?' — '+esc(fmtDateFull(m.date)):''}</p>
     <h2 style="margin:6px 0 10px">Planilla · ${esc(teamName(m.home))} vs ${esc(teamName(m.away))}</h2>
     ${tabs}
-    <p class="empty" style="margin:0 0 8px"><b>${esc(teamName(t))}</b> · ${sheetUI.rows.length}/${SHEET_MAX} jugadores ${sheetUI.dirty?'· <span style="color:var(--pending)">● sin guardar</span>':''}${applied?' · <span style="color:var(--primary)">✔ aplicada a resultados</span>':''}</p>
-    ${locked?'<p class="empty" style="color:var(--danger)">El administrador ya aplicó esta planilla: no se puede modificar.</p>':''}
-    <select id="sh-add" onchange="sheetAddSelected(this)" ${(full||locked)?'disabled':''}><option value="">${full?'Planilla completa (18)':'＋ Agregar jugador…'}</option>${avail.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+    <p class="empty" style="margin:0 0 8px"><b>${esc(teamName(t))}</b> · ${sheetUI.rows.length}/${SHEET_MAX} jugadores ${sheetUI.dirty?'· <span style="color:var(--pending)">● sin guardar</span>':''}</p>
+    <select id="sh-add" onchange="sheetAddSelected(this)" ${full?'disabled':''}><option value="">${full?'Planilla completa (18)':'＋ Agregar jugador…'}</option>${avail.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
     ${rowsHtml}
     <div class="row" style="margin-top:14px;gap:8px">
-      <button class="btn" ${(locked||!sheetUI.dirty)?'disabled':''} onclick="saveSheet()">Guardar planilla</button>
+      <button class="btn" ${sheetUI.dirty?'':'disabled'} onclick="saveSheet()">Guardar planilla</button>
       <button class="btn ghost" onclick="closeSheet()">Cerrar</button>
-    </div>
-    ${isAdmin?`<div class="row" style="margin-top:10px;gap:8px">
-      <button class="btn small" ${(!node||sheetUI.dirty)?'disabled':''} onclick="applySheet()">Aplicar a resultados</button>
-      ${applied?`<button class="btn ghost small" onclick="reopenSheet()">Reabrir para el delegado</button>`:''}
-    </div><p class="empty">Aplicar pasa goles y tarjetas de esta planilla a la disciplina del partido (si ya se aplicó antes, los reemplaza). El resultado final se carga aparte.</p>`:''}`;
+    </div>`;
 }
 function sheetAddSelected(sel){
   const pid = sel.value; if(!pid) return;
   sel.value = '';
-  if(sheetLocked()) return;
   if(sheetUI.rows.length>=SHEET_MAX){ alert('La planilla admite hasta '+SHEET_MAX+' jugadores.'); return; }
   sheetPickNumber(null,pid);
 }
 function sheetPickNumber(idx,pid){
-  if(sheetLocked()) return;
   numPick = idx==null ? {mode:'add', pid} : {mode:'edit', idx};
   const row = idx==null ? null : sheetUI.rows[idx];
   const name = playerName(idx==null ? pid : row.pid);
@@ -2270,7 +2257,7 @@ function sheetSetNumber(n){
   if(numPick.mode==='add'){
     if(sheetUI.rows.length>=SHEET_MAX){ alert('La planilla admite hasta '+SHEET_MAX+' jugadores.'); numPick=null; closeModal('number-modal'); return; }
     if(sheetUI.rows.some(r=>r.pid===numPick.pid||r.n===n)) return;
-    sheetUI.rows.push({pid:numPick.pid, n, g:0, y:0, r:0, d:0});
+    sheetUI.rows.push({pid:numPick.pid, n});
   } else {
     const r = sheetUI.rows[numPick.idx];
     if(!r || sheetUI.rows.some((x,i)=>i!==numPick.idx&&x.n===n)) return;
@@ -2279,66 +2266,24 @@ function sheetSetNumber(n){
   sheetUI.rows.sort((a,b)=>a.n-b.n); sheetUI.dirty = true; numPick = null;
   closeModal('number-modal'); renderSheet();
 }
-function sheetAdj(i,key,d){
-  const r = sheetUI.rows[i]; if(!r || sheetLocked()) return;
-  r[key] = Math.max(0, Math.min(30, r[key]+d)); sheetUI.dirty = true; renderSheet();
-}
 function sheetRemove(i){
-  if(sheetLocked()) return;
   sheetUI.rows.splice(i,1); sheetUI.dirty = true; renderSheet();
 }
 async function saveSheet(){
   const {matchId,teamId} = sheetUI;
   const m = state.matches.find(x=>x.id===matchId); if(!m || !sheetTeamsFor(m).includes(teamId)) return;
-  if(sheetLocked()){ alert('El administrador ya aplicó esta planilla.'); return; }
   if(!fbDb2){ alert('No hay conexión con la base de datos.'); return; }
   if(sheetUI.rows.length>SHEET_MAX){ alert('La planilla admite hasta '+SHEET_MAX+' jugadores.'); return; }
   const players = {};
-  sheetUI.rows.forEach(r=>{ const o={n:r.n}; ['g','y','r','d'].forEach(k=>{ if(r[k]>0) o[k]=r[k]; }); players[r.pid]=o; });
+  sheetUI.rows.forEach(r=>{ players[r.pid]={n:r.n}; });
   const data = {updatedAt:firebase.database.ServerValue.TIMESTAMP};
   if(Object.keys(players).length) data.players = players;
-  if(isAdmin && sheetRemote(matchId,teamId)?.applied) data.applied = true;
   try{
     await fbDb2.ref('liga-planillas/'+matchId+'/'+teamId).set(data);
     sheetUI.dirty = false; renderSheet();
   }catch(e){
-    alert('No se guardó la planilla. '+(e.code==='PERMISSION_DENIED'?'Comprobá tu sesión de delegado y que el administrador haya publicado las reglas nuevas.':e.message));
+    alert('No se guardó la planilla. '+(e.code==='PERMISSION_DENIED'?'Comprobá tu sesión de delegado y que las reglas nuevas estén publicadas.':e.message));
   }
-}
-async function applySheet(){
-  if(!isAdmin) return;
-  const {matchId,teamId} = sheetUI;
-  if(sheetUI.dirty){ alert('Guardá la planilla antes de aplicarla.'); return; }
-  const rows = sheetUI.rows;
-  const tot = k=>rows.reduce((a,r)=>a+r[k],0);
-  const manual = state.goals.filter(g=>g.match===matchId&&!g.fromSheet&&rows.some(r=>r.pid===g.player)).length
-               + state.cards.filter(c=>c.match===matchId&&!c.fromSheet&&rows.some(r=>r.pid===c.player)).length;
-  const txt = `¿Aplicar la planilla de ${teamName(teamId)} a los resultados?\n\nGoles: ${tot('g')} · Amarillas: ${tot('y')} · Rojas directas: ${tot('r')} · Rojas por doble amarilla: ${tot('d')}`
-    +(manual?`\n\nAtención: ya hay ${manual} gol(es)/tarjeta(s) cargados a mano de estos jugadores en este partido; se van a sumar a los de la planilla.`:'')
-    +'\n\nEl delegado ya no podrá modificarla.';
-  if(!confirm(txt)) return;
-  state.goals = state.goals.filter(g=>!(g.match===matchId&&g.fromSheet&&g.sheetTeam===teamId));
-  state.cards = state.cards.filter(c=>!(c.match===matchId&&c.fromSheet&&c.sheetTeam===teamId));
-  let k = 0; const nid = p=>p+Date.now().toString(36)+(k++);
-  const tag = {match:matchId, fromSheet:true, sheetTeam:teamId};
-  rows.forEach(r=>{
-    if(r.g>0) state.goals.push({id:nid('g'), player:r.pid, goals:r.g, ...tag});
-    for(let i=0;i<r.y;i++) state.cards.push({id:nid('c'), player:r.pid, type:'Amarilla', ...tag});
-    for(let i=0;i<r.r;i++) state.cards.push({id:nid('c'), player:r.pid, type:'Roja', ...tag});
-    for(let i=0;i<r.d;i++) state.cards.push({id:nid('c'), player:r.pid, type:'Roja', doble:true, ...tag});
-  });
-  try{
-    await persist(); renderAll();
-    await fbDb2.ref('liga-planillas/'+matchId+'/'+teamId).update({applied:true, updatedAt:firebase.database.ServerValue.TIMESTAMP});
-  }catch(e){ alert('No se pudo marcar la planilla como aplicada: '+(e.message||e)); }
-  renderSheet();
-}
-async function reopenSheet(){
-  if(!isAdmin) return;
-  const {matchId,teamId} = sheetUI;
-  if(!confirm('¿Reabrir la planilla para que el delegado pueda modificarla? Los goles y tarjetas ya aplicados se mantienen hasta que la vuelvas a aplicar.')) return;
-  try{ await fbDb2.ref('liga-planillas/'+matchId+'/'+teamId).update({applied:null, updatedAt:firebase.database.ServerValue.TIMESTAMP}); }
-  catch(e){ alert('No se pudo reabrir: '+(e.message||e)); }
 }
 
 // ---- pestaña Partidos: solo lo que todavía no se jugó ----
@@ -3211,20 +3156,18 @@ function buildSecurityRules(adminUid){
   const openFor="((!root.child('liga-data/settings/activeTournamentId').exists() && root.child('liga-data/registrationClosedTeams').child("+teamExpr+").val() !== true) || (root.child('liga-data/settings/activeTournamentId').exists() && root.child('liga-data/registrationClosedTeams').child(root.child('liga-data/settings/activeTournamentId').val() + '_' + "+teamExpr+").val() !== true))";
   const delegateCreate="auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-players/v').val() === 2 && !data.exists() && newData.exists() && root.child('liga-delegados').child(auth.uid).child('team').isString() && newData.child('team').val() === root.child('liga-delegados').child(auth.uid).child('team').val() && ("+openFor+" || "+graceOpen+")";
   const playerWrite="("+admin+" && (data.exists() || "+openFor+" || "+graceOpen+")) || ("+delegateCreate+")";
-  // Planillas de partido: cada delegado escribe solo la de su club (hasta 18 jugadores) y solo mientras el administrador no la aplicó.
+  // Planillas de partido: cada delegado escribe solo la de su club, con hasta 18 jugadores (solo número de camiseta).
   const delegateOfTeam="(auth != null && auth.token.firebase.sign_in_provider === 'password' && root.child('liga-delegados').child(auth.uid).child('team').val() === $team)";
-  const num=(max)=>({'.validate':'newData.isNumber() && newData.val() >= 0 && newData.val() <= '+max});
   const planillas={
     '.read':'auth != null',
     '$match':{'$team':{
-      '.write':"("+admin+") || ("+delegateOfTeam+" && data.child('applied').val() !== true)",
+      '.write':"("+admin+") || "+delegateOfTeam,
       'updatedAt':{'.validate':'newData.isNumber() && newData.val() === now'},
-      'applied':{'.validate':"("+admin+") || newData.val() === false"},
       'players':{
         '.validate':'newData.numChildren() <= 18',
         '$pid':{
           '.validate':"newData.hasChild('n') && (("+admin+") || root.child('liga-players/byId').child($pid).child('team').val() === $team)",
-          'n':num(99),'g':num(30),'y':num(30),'r':num(30),'d':num(30),
+          'n':{'.validate':'newData.isNumber() && newData.val() >= 0 && newData.val() <= 99'},
           '$other':{'.validate':false}
         }
       },
