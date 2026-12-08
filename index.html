@@ -268,6 +268,15 @@ body{animation:app-content-enter .24s ease-out;}
           <div class="row"><button class="btn small" id="grace-save" onclick="saveRegistrationGrace()">Guardar</button><button class="btn ghost small" id="grace-clear" onclick="clearRegistrationGrace()">Terminar desbloqueo</button></div>
           <p class="empty" id="grace-status" role="status"></p>
         </details>
+        <details id="card-amounts-box"><summary>Montos de multas por tarjeta</summary>
+          <p class="empty">Se calculan solos en Disciplina (columna "Debe") y en el Excel. Cambiá el valor si la liga lo modifica.</p>
+          <div class="grid">
+            <div><label for="ca-y">🟨 Amarilla</label><input type="number" min="0" step="100" id="ca-y"></div>
+            <div><label for="ca-r">🟥 Roja directa</label><input type="number" min="0" step="100" id="ca-r"></div>
+            <div><label for="ca-d">🟥 Roja por doble amarilla</label><input type="number" min="0" step="100" id="ca-d"></div>
+          </div>
+          <div class="row"><button class="btn small" onclick="saveCardAmountsSettings()">Guardar montos</button></div>
+        </details>
         <details><summary>Cuentas de delegados · insignias directas</summary>
           <p class="empty">Creá una cuenta por delegado y asignale su club. Luego podrá publicar su insignia sin aprobación.</p>
           <label>Club<select id="delegate-club"></select></label>
@@ -331,12 +340,7 @@ body{animation:app-content-enter .24s ease-out;}
         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="multas" checked> Multas</label>
         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="export-opt" value="tablas" checked> Tabla de posiciones</label>
       </div>
-      <p class="empty" style="margin:6px 0 2px">Monto por tarjeta (se calcula solo; podés cambiarlo):</p>
-      <div class="grid" style="margin-bottom:8px">
-        <div><label for="export-amt-yellow">🟨 Amarilla</label><input type="number" min="0" step="100" id="export-amt-yellow" value="5000" oninput="saveCardAmounts()"></div>
-        <div><label for="export-amt-red">🟥 Roja directa</label><input type="number" min="0" step="100" id="export-amt-red" value="20000" oninput="saveCardAmounts()"></div>
-        <div><label for="export-amt-double">🟥 Roja por doble amarilla</label><input type="number" min="0" step="100" id="export-amt-double" value="10000" oninput="saveCardAmounts()"></div>
-      </div>
+      <p class="empty" style="margin:6px 0 8px">Los montos por tarjeta (amarilla, roja y roja por doble amarilla) se editan en Configuración.</p>
       <p class="empty" id="export-msg" style="display:none;color:var(--danger)"></p>
       <button class="btn small" onclick="exportExcel()">Descargar Excel</button>
     </div>
@@ -1190,7 +1194,7 @@ function toggleSettingsPanel(){
   el.style.display = el.style.display==='none' ? 'block' : 'none';
   if(el.style.display==='block') renderSettingsPanel();
 }
-function renderSettingsPanel(){ renderDelegateAccess(); renderRegistrationGrace(); }
+function renderSettingsPanel(){ renderDelegateAccess(); renderRegistrationGrace(); renderCardAmounts(); }
 function graceDateToMs(v,endOfDay){
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||''); if(!m) return 0;
   return endOfDay?new Date(+m[1],+m[2]-1,+m[3],23,59,59,999).getTime():new Date(+m[1],+m[2]-1,+m[3],0,0,0,0).getTime();
@@ -2744,7 +2748,7 @@ function renderCards(){
     if(c.type==='Roja') totals[c.player].rojas++; else totals[c.player].amarillas++;
   });
   [...Object.keys(state.carriedSuspensions||{}),...Object.keys(state.carriedYellows||{})].forEach(pid=>{ if(!totals[pid]) totals[pid]={amarillas:0, rojas:0}; });
-  const rows = Object.entries(totals).map(([pid,t])=>({pid, name:playerName(pid), team:teamName(playerTeam(pid)), ...t, amarillasTot:t.amarillas+(parseInt(state.carriedYellows?.[pid])||0), debt:unpaidDebt(pid), ...suspensionInfo(pid,t.amarillas,t.rojas)}))
+  const rows = Object.entries(totals).map(([pid,t])=>({pid, name:playerName(pid), team:teamName(playerTeam(pid)), ...t, amarillasTot:t.amarillas+(parseInt(state.carriedYellows?.[pid])||0), debt:cardDebt(pid)+unpaidDebt(pid), cardsDebt:cardDebt(pid), ...suspensionInfo(pid,t.amarillas,t.rojas)}))
     .sort((a,b)=>String(a.team).localeCompare(String(b.team),'es')||String(a.name).localeCompare(String(b.name),'es'));
   cardSel = new Set([...cardSel].filter(pid=>rows.some(r=>r.pid===pid&&r.pending===0)));
   const el = document.getElementById('cards-list');
@@ -2753,7 +2757,7 @@ function renderCards(){
     <div class="table-wrap"><table><thead><tr>${isAdmin?'<th><input type="checkbox" aria-label="Seleccionar todos" onchange="cardSelAll(this.checked)"></th>':''}<th>Jugador</th><th class="num">🟨</th><th class="num">🟥</th><th class="num">Fechas</th><th class="num">Debe</th></tr></thead><tbody>
     ${rows.map(r=>`<tr>${isAdmin?`<td><input type="checkbox" ${r.pending>0?'disabled':''} ${cardSel.has(r.pid)?'checked':''} onchange="cardSelToggle('${r.pid}',this.checked)"></td>`:''}<td><span class="team-a">${esc(r.name)}</span><br><span class="empty" style="font-size:.78rem">${esc(r.team)}</span> <span class="badge ${r.pending>0?'pending':'ok'}">${r.pending>0?'Suspendido':'Habilitado'}</span>${isAdmin?`<br>${r.pending>0?`<button class="link" onclick="serveSuspension('${r.pid}')">-1 fecha</button>`:`<button class="link danger" onclick="collectAndClear(['${r.pid}'])">${r.debt?'Cobrar y quitar':'Quitar'}</button>`}`:''}</td><td class="num">${r.amarillasTot||'—'}</td><td class="num">${r.rojas||'—'}</td>
       <td class="num">${isAdmin?`<input type="number" min="0" id="pend-${r.pid}" value="${r.pending}" style="width:54px;margin-bottom:0" onchange="setPendingSuspension('${r.pid}',${r.total})">`:(r.pending||'—')}</td>
-      <td class="num">${r.debt?fmtMoney(r.debt):'—'}</td>
+      <td class="num">${r.debt?fmtMoney(r.debt):'—'}${r.debt&&r.debt!==r.cardsDebt?`<br><span class="empty" style="font-size:.7rem">tarjetas ${fmtMoney(r.cardsDebt)}</span>`:''}</td>
     </tr>`).join('')}
   </tbody></table></div>` : '<p class="empty">Sin tarjetas pendientes.</p>';
 }
@@ -2772,14 +2776,22 @@ async function collectAndClear(pids){
     if(suspensionInfo(pid,cs.length-red,red).pending>0) blocked.push(pid); else ok.push(pid);
   });
   if(!ok.length){ alert('Esos jugadores todavía tienen fechas de suspensión pendientes.'); return; }
-  const total = ok.reduce((a,pid)=>a+unpaidDebt(pid),0);
-  const names = ok.slice(0,6).map(pid=>playerName(pid)+(unpaidDebt(pid)?' ('+fmtMoney(unpaidDebt(pid))+')':'')).join('\n')+(ok.length>6?'\n… y '+(ok.length-6)+' más':'');
+  const owed = pid=>cardDebt(pid)+unpaidDebt(pid);
+  const total = ok.reduce((a,pid)=>a+owed(pid),0);
+  const names = ok.slice(0,6).map(pid=>playerName(pid)+(owed(pid)?' ('+fmtMoney(owed(pid))+')':'')).join('\n')+(ok.length>6?'\n… y '+(ok.length-6)+' más':'');
   const msg = (ok.length===1?'¿Cobrar y quitar a ':'¿Cobrar y quitar a estos '+ok.length+' jugadores?\n\n')+(ok.length===1?playerName(ok[0])+(total?' ('+fmtMoney(total)+')':'')+'?':names)
     +'\n\nTotal a cobrar: '+fmtMoney(total)+'\nSe marcan sus multas como pagadas y sus tarjetas dejan de sumar. Siguen en el detalle de cada partido.'
     +(blocked.length?'\n\n'+blocked.length+' jugador(es) con suspensión pendiente no se incluyen.':'');
   if(!confirm(msg)) return;
   state.disciplineResolvedCards = state.disciplineResolvedCards || {};
   ok.forEach(pid=>{
+    // Registro de lo cobrado por tarjetas (queda en Multas como "Pagada").
+    const mine = activeCards().filter(c=>c.player===pid), amt = cardDebt(pid);
+    if(amt>0){
+      const y=mine.filter(c=>c.type!=='Roja').length, rd=mine.filter(c=>c.type==='Roja'&&!c.doble).length, rdb=mine.filter(c=>c.type==='Roja'&&c.doble).length;
+      const parts=[y&&y+' amarilla'+(y>1?'s':''), rd&&rd+' roja'+(rd>1?'s':''), rdb&&rdb+' roja'+(rdb>1?'s':'')+' por doble amarilla'].filter(Boolean).join(', ');
+      state.fines.push({id:'fi'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), player:pid, amount:amt, reason:'Tarjetas: '+parts, status:'Pagada', paidAt:Date.now(), auto:true});
+    }
     state.fines.forEach(f=>{ if(f.player===pid && f.status!=='Pagada'){ f.status='Pagada'; f.paidAt=Date.now(); } });
     const prev = Array.isArray(state.disciplineResolvedCards[pid]) ? state.disciplineResolvedCards[pid] : [];
     state.disciplineResolvedCards[pid] = [...new Set([...prev, ...state.cards.filter(c=>c.player===pid).map(c=>c.id)])];
@@ -3022,23 +3034,36 @@ function renderStandings(){
 // ---- export ----
 function toggleExportPanel(){
   const el=document.getElementById('export-panel'); if(!el) return;
-  loadCardAmounts();
   el.style.display=el.style.display==='none'?'block':'none';
 }
 function exportToggleAll(on){ document.querySelectorAll('.export-opt').forEach(c=>{c.checked=on;}); }
 function selectedExportOptions(){ return new Set([...document.querySelectorAll('.export-opt:checked')].map(c=>c.value)); }
-function cardAmount(id,def){ const v=Number(document.getElementById(id)?.value); return Number.isFinite(v)&&v>=0?v:def; }
-function saveCardAmounts(){ try{localStorage.setItem('liga-card-amounts',JSON.stringify({y:cardAmount('export-amt-yellow',5000),r:cardAmount('export-amt-red',20000),d:cardAmount('export-amt-double',10000)}));}catch(e){} }
-function loadCardAmounts(){
-  try{const a=JSON.parse(localStorage.getItem('liga-card-amounts')||'null');
-    if(a){const y=document.getElementById('export-amt-yellow'),r=document.getElementById('export-amt-red'),d=document.getElementById('export-amt-double');if(y&&a.y>=0)y.value=a.y;if(r&&a.r>=0)r.value=a.r;if(d&&a.d>=0)d.value=a.d;}}catch(e){}
+// Montos de multa por tarjeta: se guardan en la configuración de la liga (se sincronizan) y se aplican solos.
+const CARD_AMOUNT_DEFAULTS = {y:5000, r:20000, d:10000};
+function cardAmounts(){
+  const a = state.settings?.cardAmounts || {};
+  const pick = (k)=>{ const v=Number(a[k]); return Number.isFinite(v)&&v>=0 ? v : CARD_AMOUNT_DEFAULTS[k]; };
+  return {y:pick('y'), r:pick('r'), d:pick('d')};
+}
+function cardValue(c){ const a=cardAmounts(); return c.type==='Roja' ? (c.doble?a.d:a.r) : a.y; }
+function cardDebt(pid){ return activeCards().filter(c=>c.player===pid).reduce((sum,c)=>sum+cardValue(c),0); }
+function renderCardAmounts(){
+  const a=cardAmounts();
+  [['ca-y',a.y],['ca-r',a.r],['ca-d',a.d]].forEach(([id,v])=>{ const el=document.getElementById(id); if(el && document.activeElement!==el) el.value=v; });
+}
+function saveCardAmountsSettings(){
+  if(!isAdmin) return;
+  const num=id=>Number(document.getElementById(id)?.value);
+  const y=num('ca-y'), r=num('ca-r'), d=num('ca-d');
+  if(![y,r,d].every(v=>Number.isFinite(v)&&v>=0)){ alert('Escribí montos válidos (0 o más).'); return; }
+  state.settings.cardAmounts = {y,r,d};
+  persist(); renderAll(); renderCardAmounts();
 }
 // Hoja única de tarjetas: jugador, club, tipo y monto (amarilla 5000, roja directa 20000, roja por doble amarilla 10000; editables).
 function cardRows(opts){
-  const yel=cardAmount('export-amt-yellow',5000), red=cardAmount('export-amt-red',20000), dbl=cardAmount('export-amt-double',10000);
   return activeCards().filter(c=>c.type==='Roja'?opts.has('rojas'):opts.has('amarillas')).map(c=>{
     const isRed=c.type==='Roja';
-    return {Jugador:playerName(c.player), Club:teamName(playerTeam(c.player)), Tarjeta:isRed?(c.doble?'Roja por doble amarilla':'Roja directa'):'Amarilla', Monto:isRed?(c.doble?dbl:red):yel};
+    return {Jugador:playerName(c.player), Club:teamName(playerTeam(c.player)), Tarjeta:isRed?(c.doble?'Roja por doble amarilla':'Roja directa'):'Amarilla', Monto:cardValue(c)};
   }).sort((a,b)=>String(a.Club).localeCompare(String(b.Club),'es')||String(a.Jugador).localeCompare(String(b.Jugador),'es'));
 }
 function buildWorkbook(opts){
